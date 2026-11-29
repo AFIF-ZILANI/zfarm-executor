@@ -72,7 +72,8 @@ export default function ConsumeScreen() {
   const stock = stockQ.data ?? [];
   const stockLoading = !!house && stockQ.isPending;
   const available = unitsAvailable(stock, item?.item_id);
-  const nothingHere = !!house && !stockLoading && stock.length === 0;
+  const stockFailed = stockQ.isError && !stockQ.data;
+  const nothingHere = !!house && !stockLoading && !stockFailed && stock.length === 0;
 
   const session = useScanSession({
     plan: {
@@ -168,6 +169,7 @@ export default function ConsumeScreen() {
             getSubLabel={(l) => (l.in_use ? `${stockLabel(l)} · ${l.in_use} open` : stockLabel(l))}
             placeholder="Any item"
             loading={stockLoading}
+            onRetry={stockFailed ? () => void stockQ.refetch() : undefined}
             disabled={!house}
             emptyLabel={`Nothing is in ${house?.name ?? 'this house'} yet. Move items here first.`}
             helper={house ? undefined : 'Choose a house first.'}

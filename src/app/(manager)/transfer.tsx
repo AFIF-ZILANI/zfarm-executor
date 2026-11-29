@@ -46,7 +46,7 @@ export default function TransferScreen() {
   const [reason, setReason] = useState<Reason>('TRANSFER');
   const [submitting, setSubmitting] = useState(false);
 
-  const { data: balances, isLoading: balancesLoading } = useGetData<Paginated<BatchHouseBalance>>(
+  const { data: balances, isLoading: balancesLoading, isError: balancesFailed, refetch: refetchBalances } = useGetData<Paginated<BatchHouseBalance>>(
     batch ? `/batch-house-balances?batch_id=${batch.id}&limit=100` : '',
     ['batch-house-balances', 'by-batch', batch?.id ?? 'none'],
     { enabled: !!batch },
@@ -147,6 +147,7 @@ export default function TransferScreen() {
           getSubLabel={(b) => `${b.quantity.toLocaleString()} birds`}
           onChange={setFromBalance}
           loading={balancesLoading}
+          onRetry={balancesFailed && !balances ? () => void refetchBalances() : undefined}
           emptyLabel={batch ? 'This batch has no birds in any house.' : 'Pick a batch first.'}
         />
       </FormCard>

@@ -48,7 +48,7 @@ export default function TreatmentScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const { balance } = useResolvedBatch(house?.id);
-  const { data: doctors, isLoading: doctorsLoading } = useGetData<Paginated<Doctor>>(
+  const { data: doctors, isLoading: doctorsLoading, isError: doctorsFailed, refetch: refetchDoctors } = useGetData<Paginated<Doctor>>(
     '/doctors?limit=100',
     ['doctors'],
   );
@@ -166,6 +166,7 @@ export default function TreatmentScreen() {
           onChange={setDoctor}
           onClear={() => setDoctor(null)}
           loading={doctorsLoading}
+          onRetry={doctorsFailed && !doctors ? () => void refetchDoctors() : undefined}
           placeholder="None"
           emptyLabel="No doctors on file."
         />

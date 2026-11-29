@@ -120,6 +120,7 @@ export default function UseSuppliesScreen() {
           }}
           disabled={!house}
           loading={!!house && houseStock.isPending}
+          onRetry={house && houseStock.isError ? () => void houseStock.refetch() : undefined}
           placeholder={house ? 'Choose what was used' : 'Pick the house first'}
           emptyLabel="Nothing without a QR code is in this house. Move supplies in first."
         />

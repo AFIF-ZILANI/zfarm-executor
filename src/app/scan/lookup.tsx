@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { categoryIcon } from '@/components/stock-item-row';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { LoadFailed } from '@/components/ui/empty-state';
 import { Header } from '@/components/ui/header';
 import { Icon, IconTile } from '@/components/ui/icon';
 import { QrScanner, type ScanLabels, type ScanRow } from '@/components/ui/qr-scanner';
@@ -103,6 +104,9 @@ export default function LookupScreen() {
         {trimmed.length >= MIN_QUERY ? (
           search.isPending ? (
             <Skeleton height={56} />
+          ) : search.isError && !search.data ? (
+            // Offline or server down: a real code must not read as "no match".
+            <LoadFailed what="matching codes" onRetry={() => void search.refetch()} />
           ) : (search.data?.results.length ?? 0) === 0 ? (
             <AppText variant="caption" color="muted">
               No code matches “{trimmed}”.

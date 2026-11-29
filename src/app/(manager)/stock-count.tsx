@@ -77,7 +77,7 @@ export default function StockCountScreen() {
   // Bumped after each counted code to remount the code field (see CodeEntry's use below).
   const [fieldKey, setFieldKey] = useState(0);
 
-  const { data: warehouses, isLoading: warehousesLoading } = useGetData<Paginated<Warehouse>>('/warehouses?limit=100', [
+  const { data: warehouses, isLoading: warehousesLoading, isError: warehousesFailed, refetch: refetchWarehouses } = useGetData<Paginated<Warehouse>>('/warehouses?limit=100', [
     'warehouses',
   ]);
 
@@ -283,6 +283,7 @@ export default function StockCountScreen() {
               getLabel={(w) => w.name}
               onChange={setWarehouse}
               loading={warehousesLoading}
+              onRetry={warehousesFailed && !warehouses ? () => void refetchWarehouses() : undefined}
               emptyLabel="No warehouses."
             />
           )}

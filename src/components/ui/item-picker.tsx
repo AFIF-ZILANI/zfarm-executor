@@ -20,6 +20,8 @@ type ItemPickerProps = {
   filter?: (item: Item) => boolean;
   /** Set while whatever `filter` reads is still loading. */
   filterLoading?: boolean;
+  /** Set when whatever `filter` reads failed to load: the empty list is a failure, not "nothing". */
+  onFilterRetry?: () => void;
   emptyLabel?: string;
 };
 
@@ -33,6 +35,7 @@ export function ItemPicker({
   onClear,
   filter,
   filterLoading,
+  onFilterRetry,
   emptyLabel = 'No items found.',
 }: ItemPickerProps) {
   // Every page, not just the first 100: the picker's search filters what is loaded here.
@@ -56,7 +59,7 @@ export function ItemPicker({
       getSubLabel={(i) => humanise(i.category)}
       onChange={onChange}
       loading={isLoading || !!filterLoading}
-      onRetry={isError && !data ? () => void refetch() : undefined}
+      onRetry={isError && !data ? () => void refetch() : onFilterRetry}
       error={error}
       onClear={onClear}
       placeholder={placeholder}
