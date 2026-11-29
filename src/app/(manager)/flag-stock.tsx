@@ -99,7 +99,7 @@ export default function FlagStockScreen() {
             setItem(next);
             if (!titleTouched) setTitle(`Low stock: ${next.name}`);
             // Default the type from the item's category, still overridable.
-            if (next.category === 'MEDICINE') setType('MEDICINE');
+            if (['MEDICINE', 'VACCINE', 'SUPPLEMENT'].includes(next.category)) setType('MEDICINE');
             else if (next.category === 'FEED') setType('FEED');
           }}
         />
