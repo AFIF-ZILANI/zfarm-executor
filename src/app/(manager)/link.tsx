@@ -102,7 +102,7 @@ export default function LinkItemsScreen() {
   const [completing, setCompleting] = useState(false);
 
   const trimmed = query.trim();
-  const { data: units, isLoading: unitsLoading } = useGetData<Paginated<StockUnit>>(
+  const { data: units, isLoading: unitsLoading, isError: unitsFailed, refetch: refetchUnits } = useGetData<Paginated<StockUnit>>(
     manual && trimmed.length >= MIN_QUERY
       ? `/stock-units?q=${encodeURIComponent(trimmed)}&status=PRINTED&limit=25`
       : '',
@@ -466,6 +466,8 @@ export default function LinkItemsScreen() {
           {trimmed.length >= MIN_QUERY &&
             (unitsLoading ? (
               <Skeleton height={36} />
+            ) : unitsFailed && !units ? (
+              <LoadFailed what="matching codes" onRetry={() => void refetchUnits()} />
             ) : (units?.results.length ?? 0) === 0 ? (
               <AppText variant="caption" color="muted">
                 No printed, unlinked code matches that — try fewer characters.

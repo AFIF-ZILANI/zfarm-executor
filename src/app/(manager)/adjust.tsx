@@ -11,6 +11,7 @@ import { NumberField } from '@/components/ui/number-field';
 import { TextField } from '@/components/ui/text-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { AppText } from '@/components/ui/text';
+import { Button } from '@/components/ui/button';
 import { Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
@@ -58,14 +59,17 @@ export default function AdjustScreen() {
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const { data: warehouses, isLoading: warehousesLoading } = useGetData<Paginated<Warehouse>>(
+  const { data: warehouses, isLoading: warehousesLoading, isError: warehousesFailed, refetch: refetchWarehouses } = useGetData<Paginated<Warehouse>>(
     '/warehouses?limit=100',
     ['warehouses'],
   );
-  const { data: stock } = useGetData<StockByLocation[]>('/items/stock-by-location', [
+  const stockQ = useGetData<StockByLocation[]>('/items/stock-by-location', [
     'items',
     'stock-by-location',
   ]);
+  const stock = stockQ.data;
+  // Without the ledger "on record" would read 0 and the shortfall would be the whole count.
+  const stockFailed = stockQ.isError && !stock;
 
   const locationId = kind === 'house' ? house?.id : warehouse?.id;
   const onRecord = Number(
@@ -87,6 +91,7 @@ export default function AdjustScreen() {
   const isValid =
     !!item &&
     !!locationId &&
+    !stockFailed &&
     hasCount &&
     // A zero delta has nothing to record: InventoryAdjustment can't express
     // "I counted and it matched", and a zero-quantity row would pollute the
@@ -161,6 +166,7 @@ export default function AdjustScreen() {
               : 'Report discrepancy',
         onPress: handleSubmit,
         disabled: !isValid,
+        reason: stockFailed ? "The stock on record didn't load." : undefined,
         loading: submitting,
       }}
     >
@@ -192,6 +198,7 @@ export default function AdjustScreen() {
             getLabel={(w) => w.name}
             onChange={setWarehouse}
             loading={warehousesLoading}
+            onRetry={warehousesFailed && !warehouses ? () => void refetchWarehouses() : undefined}
             emptyLabel="No warehouses."
           />
         )}
@@ -205,15 +212,24 @@ export default function AdjustScreen() {
           </AppText>
           <View style={[styles.readOnly, { backgroundColor: theme.surfaceAlt }]}>
             <AppText variant="figure" color="muted" style={styles.flex}>
-              {item ? stockFigure(onRecord, item).main : onRecord.toLocaleString()}
+              {stockFailed ? '—' : item ? stockFigure(onRecord, item).main : onRecord.toLocaleString()}
             </AppText>
             <AppText variant="body" color="muted">
-              {item ? stockFigure(onRecord, item).sub : ''}
+              {item && !stockFailed ? stockFigure(onRecord, item).sub : ''}
             </AppText>
           </View>
-          <AppText variant="caption" color="muted">
-            From the ledger
-          </AppText>
+          {stockFailed ? (
+            <View style={styles.failed}>
+              <AppText variant="caption" color="critical" style={styles.flex}>
+                {"Couldn't load the stock on record. Check your connection."}
+              </AppText>
+              <Button variant="secondary" label="Try again" icon="refresh-cw" onPress={() => void stockQ.refetch()} block={false} />
+            </View>
+          ) : (
+            <AppText variant="caption" color="muted">
+              From the ledger
+            </AppText>
+          )}
         </View>
 
         <NumberField
@@ -257,6 +273,7 @@ export default function AdjustScreen() {
 }
 
 const styles = StyleSheet.create({
+  failed: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   flex: { flex: 1 },
   group: { gap: Spacing.xs },
   readOnly: {

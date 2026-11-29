@@ -154,6 +154,14 @@ export default function MoveStockScreen() {
       }}
       onChange={(p) => pick(which, p)}
       loading={warehouses.isLoading || houses.isLoading}
+      onRetry={
+        (warehouses.isError && !warehouses.data) || (houses.isError && !houses.data)
+          ? () => {
+              void warehouses.refetch();
+              void houses.refetch();
+            }
+          : undefined
+      }
       error={error}
       emptyLabel="No warehouses or houses."
     />
@@ -169,6 +177,17 @@ export default function MoveStockScreen() {
         label: quantityNum > 0 && item ? `Move ${quantity} ${unit?.name ?? ''}`.trim() : 'Move supplies',
         onPress: handleSubmit,
         disabled: !isValid,
+        reason: !item
+          ? 'Pick an item.'
+          : !source || !dest
+            ? 'Pick where it moves from and to.'
+            : samePlace || bothWarehouses
+              ? 'Pick a different place to move to.'
+              : !(quantityNum > 0)
+                ? 'Enter the quantity.'
+                : overStock
+                  ? `${source.name} doesn't have that much.`
+                  : undefined,
         loading: submitting,
       }}
     >
@@ -182,6 +201,7 @@ export default function MoveStockScreen() {
           unitTracked={false}
           filter={(i) => i.category !== 'CHICKS' && inStock.has(i.id)}
           filterLoading={stockRows.isLoading}
+          onFilterRetry={stockRows.isError && !stockRows.data ? () => void stockRows.refetch() : undefined}
           emptyLabel="Nothing in stock to move."
         />
       </FormCard>

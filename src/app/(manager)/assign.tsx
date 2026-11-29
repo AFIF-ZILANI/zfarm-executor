@@ -62,7 +62,7 @@ export default function AssignScreen() {
   const [duePast, setDuePast] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const { data: tasks, isLoading: tasksLoading } = useGetData<Paginated<Task>>(
+  const { data: tasks, isLoading: tasksLoading, isError: tasksFailed, refetch: refetchTasks } = useGetData<Paginated<Task>>(
     '/tasks?active=true&limit=100',
     ['tasks', 'active'],
   );
@@ -156,6 +156,7 @@ export default function AssignScreen() {
             if (!titleTouched) setTitle(t.label);
           }}
           loading={tasksLoading}
+          onRetry={tasksFailed && !tasks ? () => void refetchTasks() : undefined}
           emptyLabel="No tasks defined. Tasks are set up in the admin dashboard."
         />
         {formHint ? (

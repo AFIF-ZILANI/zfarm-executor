@@ -65,6 +65,7 @@ export default function MortalityScreen() {
     ['disease-cases', balance?.batch_id ?? 'none', 'active'],
     { enabled: !!balance },
   );
+  const casesFailed = cases.isError && !cases.data;
   const openCases = openCasesIn(cases.data?.results ?? [], house?.id);
   // A case picked for another house no longer applies once the house changes.
   const diseaseCaseId = openCases.some((c) => c.id === pickedCase) ? pickedCase : null;
@@ -168,11 +169,13 @@ export default function MortalityScreen() {
           }
           helperColor={overThreshold ? 'warning' : 'muted'}
         />
-        {openCases.length > 0 ? (
+        {/* Shown on a failed load too: hiding the field would read as "no open cases". */}
+        {openCases.length > 0 || casesFailed ? (
           <PickerField
             label="Disease"
             placeholder="None"
-            helper="Pick one if these deaths come from an open case."
+            helper={casesFailed ? "Couldn't check for open disease cases." : 'Pick one if these deaths come from an open case.'}
+            onRetry={casesFailed ? () => void cases.refetch() : undefined}
             value={openCases.find((c) => c.id === diseaseCaseId) ?? null}
             options={openCases}
             getKey={(c) => c.id}
