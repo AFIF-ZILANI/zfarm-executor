@@ -1,0 +1,213 @@
+/**
+ * The counter sale's basket: what a manager has scanned and added for the sale being recorded, before Save.
+ * Pure -- no network, no storage -- so every rule is testable. docs/superpowers/specs/2026-12-03-mobile-counter-sale-design.md.
+ * Money is plain numbers rounded to the cent; the server does the real arithmetic on Save.
+ */
+
+import type { CounterDiscount, CounterSavePayload, CounterUnit } from './types';
+
+export type Discount = CounterDiscount;
+
+/** Scanned bottles of one item (a bottle at a time; `costs` lines up with `unit_ids`). */
+export type QrLine = {
+  kind: 'QR';
+  item_id: string;
+  item_name: string;
+  unit_ids: string[];
+  costs: number[];
+  unit_price: number | null;
+  discount: Discount | null;
+  last_price: number | null;
+};
+
+/** Bought stock added by hand, in the unit it is sold in. */
+export type StockLine = {
+  kind: 'STOCK';
+  item_id: string;
+  item_name: string;
+  unit: string;
+  quantity: number;
+  cost_per_unit: number | null;
+  unit_price: number | null;
+  discount: Discount | null;
+};
+
+export type Line = QrLine | StockLine;
+export type Basket = { warehouse_id: string | null; lines: Line[]; bill_discount: Discount | null };
+
+export const emptyBasket = (): Basket => ({ warehouse_id: null, lines: [], bill_discount: null });
+
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const num = (s: string) => Number(s);
+
+export const lineKey = (l: Line): string => (l.kind === 'QR' ? `qr:${l.item_id}` : `stock:${l.item_id}:${l.unit}`);
+
+export const lineQuantity = (l: Line): number => (l.kind === 'QR' ? l.unit_ids.length : l.quantity);
+
+const replace = (b: Basket, key: string, fn: (l: Line) => Line): Basket => ({
+  ...b,
+  lines: b.lines.map((l) => (lineKey(l) === key ? fn(l) : l)),
+});
+
+/** A scanned bottle joins its item's line. `firstOfItem` is true when it opened that line, which is when the
+ *  price pop-up shows. A bottle already in the basket is ignored. */
+export function addBottle(b: Basket, u: CounterUnit): { basket: Basket; firstOfItem: boolean } {
+  const key = `qr:${u.item_id}`;
+  const existing = b.lines.find((l): l is QrLine => l.kind === 'QR' && lineKey(l) === key);
+  if (!existing) {
+    const line: QrLine = {
+      kind: 'QR',
+      item_id: u.item_id,
+      item_name: u.item_name,
+      unit_ids: [u.id],
+      costs: [num(u.cost)],
+      unit_price: null,
+      discount: null,
+      last_price: u.last_price ? num(u.last_price.unit_price) : null,
+    };
+    return { basket: { ...b, lines: [...b.lines, line] }, firstOfItem: true };
+  }
+  if (existing.unit_ids.includes(u.id)) return { basket: b, firstOfItem: false };
+  const basket = replace(b, key, (l) => {
+    const q = l as QrLine;
+    return { ...q, unit_ids: [...q.unit_ids, u.id], costs: [...q.costs, num(u.cost)] };
+  });
+  return { basket, firstOfItem: false };
+}
+
+/** Stock added by hand; the same item in the same unit adds to its quantity. */
+export function addStockLine(b: Basket, l: Omit<StockLine, 'kind'>): Basket {
+  const line: StockLine = { kind: 'STOCK', ...l };
+  const key = lineKey(line);
+  if (!b.lines.some((x) => lineKey(x) === key)) return { ...b, lines: [...b.lines, line] };
+  return replace(b, key, (x) => {
+    const s = x as StockLine;
+    return { ...s, quantity: s.quantity + l.quantity, cost_per_unit: l.cost_per_unit };
+  });
+}
+
+export const setPrice = (b: Basket, key: string, unit_price: number | null, discount: Discount | null): Basket =>
+  replace(b, key, (l) => ({ ...l, unit_price, discount }));
+
+export const removeLine = (b: Basket, key: string): Basket => ({
+  ...b,
+  lines: b.lines.filter((l) => lineKey(l) !== key),
+});
+
+const off = (gross: number, d: Discount | null) =>
+  d === null ? 0 : d.type === 'FLAT' ? d.value : (gross * d.value) / 100;
+
+/** Quantity times price less the line's own discount; null while the line has no price. */
+export function lineNet(l: Line): number | null {
+  if (l.unit_price === null) return null;
+  const gross = lineQuantity(l) * l.unit_price;
+  return r2(Math.max(0, gross - off(gross, l.discount)));
+}
+
+/** What one unit cost: the mean of the bottles' costs for QR (they may come from different lots). */
+export function avgCost(l: Line): number | null {
+  if (l.kind === 'STOCK') return l.cost_per_unit;
+  return l.costs.length ? r2(l.costs.reduce((a, c) => a + c, 0) / l.costs.length) : null;
+}
+
+/** The price per unit after the line's discount is at or under what it cost: warns, never blocks. */
+export function belowCost(l: Line): boolean {
+  const net = lineNet(l);
+  const cost = avgCost(l);
+  if (net === null || cost === null) return false;
+  return r2(net / lineQuantity(l)) <= cost;
+}
+
+/** subtotal = before any discount; discount = line + bill discounts; total = what the customer owes.
+ *  Null while the basket is empty or any line is unpriced. */
+export function billTotals(b: Basket): { subtotal: number; discount: number; total: number } | null {
+  if (b.lines.length === 0) return null;
+  let subtotal = 0;
+  let nets = 0;
+  for (const l of b.lines) {
+    const net = lineNet(l);
+    if (net === null || l.unit_price === null) return null;
+    subtotal += lineQuantity(l) * l.unit_price;
+    nets += net;
+  }
+  const total = r2(Math.max(0, nets - off(nets, b.bill_discount)));
+  return { subtotal: r2(subtotal), discount: r2(subtotal - total), total };
+}
+
+/** Why Save can't go yet, or ok. `paid` is null until the manager has typed an amount or tapped None. */
+export function readyToSave(
+  b: Basket,
+  paid: number | null,
+  customerId: string | null,
+): { ok: true } | { ok: false; reason: string } {
+  if (b.lines.length === 0) return { ok: false, reason: 'Add something to sell' };
+  const totals = billTotals(b);
+  if (!totals) return { ok: false, reason: 'Set a price for every item' };
+  if (paid === null) return { ok: false, reason: 'Enter the amount paid (or tap None)' };
+  if (r2(paid) > totals.total) return { ok: false, reason: 'Paid is more than the bill' };
+  if (r2(paid) < totals.total && !customerId) {
+    return { ok: false, reason: 'Choose the customer — something is still due' };
+  }
+  return { ok: true };
+}
+
+const priced = (l: Line): number => {
+  if (l.unit_price === null) throw new Error(`${l.item_name} has no price`);
+  return l.unit_price;
+};
+
+/** The POST /counter/sales body. Leaves out what isn't set; throws if a line is unpriced (the UI never gets here). */
+export function toSavePayload(
+  b: Basket,
+  f: {
+    client_key: string;
+    sale_date: string;
+    customer_id: string | null;
+    paid_amount: number;
+    paid_to_instrument_id: string | null;
+    note: string | null;
+  },
+): CounterSavePayload {
+  const qr = b.lines.filter((l): l is QrLine => l.kind === 'QR');
+  const stock = b.lines.filter((l): l is StockLine => l.kind === 'STOCK');
+  return {
+    client_key: f.client_key,
+    sale_date: f.sale_date,
+    ...(f.customer_id && { customer_id: f.customer_id }),
+    ...(stock.length > 0 && b.warehouse_id && { warehouse_id: b.warehouse_id }),
+    qr_lines: qr.map((l) => ({
+      item_id: l.item_id,
+      unit_price: priced(l),
+      ...(l.discount && { discount: l.discount }),
+      stock_unit_ids: l.unit_ids,
+    })),
+    stock_lines: stock.map((l) => ({
+      item_id: l.item_id,
+      unit: l.unit,
+      quantity: l.quantity,
+      unit_price: priced(l),
+      ...(l.discount && { discount: l.discount }),
+    })),
+    ...(b.bill_discount && { discount: b.bill_discount }),
+    paid_amount: f.paid_amount,
+    ...(f.paid_to_instrument_id && { paid_to_instrument_id: f.paid_to_instrument_id }),
+    ...(f.note && { note: f.note }),
+  };
+}
+
+/** One basket per signed-in person: another manager on the same phone never sees it. */
+export const basketStorageKey = (employeeId: string) => `fms:basket:${employeeId}`;
+
+export const serializeBasket = (b: Basket): string => JSON.stringify(b);
+
+/** Anything unreadable (nothing stored, an old shape, garbage) is an empty basket, never a crash. */
+export function parseBasket(raw: string | null): Basket {
+  if (!raw) return emptyBasket();
+  try {
+    const v = JSON.parse(raw) as Partial<Basket> | null;
+    if (!v || !Array.isArray(v.lines)) return emptyBasket();
+    return { warehouse_id: v.warehouse_id ?? null, lines: v.lines, bill_discount: v.bill_discount ?? null };
+  } catch {
+    return emptyBasket();
+  }
+}

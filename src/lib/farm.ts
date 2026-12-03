@@ -20,6 +20,13 @@ const storedDay = (iso: string) => Math.round(Date.parse(iso.slice(0, 10)) / DAY
 export const farmDayNumber = (d: Date) =>
   Math.floor((d.getTime() + (FARM_UTC_OFFSET_HOURS - dayStartHour) * 3_600_000) / DAY_MS);
 
+/** The farm date an instant falls on as YYYY-MM-DD -- what a sale is stamped with (the web sends the same
+ *  calendar date). Same shift as `farmDayNumber`, with the day-start hour passed in. */
+export function farmDateString(now: Date, startHour: number = dayStartHour): string {
+  const day = Math.floor((now.getTime() + (FARM_UTC_OFFSET_HOURS - startHour) * 3_600_000) / DAY_MS);
+  return new Date(day * DAY_MS).toISOString().slice(0, 10);
+}
+
 /** Which day of the batch it is, the farm's way: the placement day is Day 1, the next farm day Day 2.
  *  Ticks over at the farm's day start, not 24 hours after placement. */
 export function dayOfCycle(startingDate: string, now: Date = new Date()): number {
