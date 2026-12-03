@@ -1,0 +1,236 @@
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { router, type Href } from 'expo-router';
+import * as Crypto from 'expo-crypto';
+import { useQueryClient } from '@tanstack/react-query';
+
+import { CustomerPicker } from '@/components/customer-picker';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { FormScreen } from '@/components/ui/form-screen';
+import { NumberField } from '@/components/ui/number-field';
+import { PickerField } from '@/components/ui/picker-field';
+import { SegmentedToggle } from '@/components/ui/segmented-toggle';
+import { TextField } from '@/components/ui/text-field';
+import { AppText } from '@/components/ui/text';
+import { Spacing } from '@/constants/theme';
+import { ApiError, apiFetch, useGetData } from '@/lib/api';
+import { billTotals, lineNet, readyToSave, refusedBottleIds, removeBottles, toSavePayload } from '@/lib/basket';
+import { useBasket } from '@/lib/basket-store';
+import { farmDateString } from '@/lib/farm';
+import { formatMoney } from '@/lib/format';
+import type { CounterAccount, CounterCustomer, CounterSaleResult } from '@/lib/types';
+
+type Kind = 'NONE' | 'FLAT' | 'PERCENT';
+
+/** Customer, bill discount and payment, then Save: one request that writes the sale(s), takes the bottles out and
+ *  records the money together, or saves nothing. docs/superpowers/specs/2026-12-03-mobile-counter-sale-design.md. */
+export default function CheckoutScreen() {
+  const queryClient = useQueryClient();
+  const { basket, update, discard } = useBasket();
+  // One per Save attempt, kept across retries: if a response is lost, resending returns the same bill.
+  const [clientKey] = useState(() => Crypto.randomUUID());
+
+  const [customer, setCustomer] = useState<CounterCustomer | null>(null);
+  const [kind, setKind] = useState<Kind>(basket.bill_discount?.type ?? 'NONE');
+  const [off, setOff] = useState(basket.bill_discount ? String(basket.bill_discount.value) : '');
+  const [paidText, setPaidText] = useState('');
+  const [account, setAccount] = useState<CounterAccount | null>(null);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<{ message: string; bottleIds: string[] } | null>(null);
+
+  const accounts = useGetData<CounterAccount[]>('/counter/accounts', ['counter-accounts']);
+  const totals = billTotals(basket);
+
+  if (!totals) {
+    return (
+      <FormScreen title="Checkout" submit={{ label: 'Back to the sale', onPress: () => router.replace('/sales/new' as Href) }}>
+        <EmptyState icon="shopping-bag" tint="primarySoft" title="Nothing to check out." body="Add and price the items first." />
+      </FormScreen>
+    );
+  }
+
+  const setDiscount = (nextKind: Kind, nextOff: string) => {
+    setKind(nextKind);
+    setOff(nextOff);
+    const value = Number(nextOff) || 0;
+    update((b) => ({ ...b, bill_discount: nextKind === 'NONE' || value <= 0 ? null : { type: nextKind, value } }));
+  };
+  const nets = basket.lines.reduce((sum, l) => sum + (lineNet(l) ?? 0), 0);
+  const offNum = Number(off) || 0;
+  const billError =
+    kind === 'PERCENT' && offNum > 100
+      ? "A percent can't be over 100."
+      : kind === 'FLAT' && offNum > nets
+        ? 'The discount is more than the bill.'
+        : undefined;
+
+  const paid = paidText.trim() === '' || Number.isNaN(Number(paidText)) ? null : Number(paidText);
+  const ready = readyToSave(basket, paid, customer?.id ?? null);
+  const reason =
+    billError ??
+    (!ready.ok
+      ? ready.reason
+      : paid !== null && paid > 0 && !account
+        ? 'Choose the account the money went into'
+        : undefined);
+  const due = paid === null ? null : Math.max(0, Math.round((totals.total - paid) * 100) / 100);
+  const customerMissing = paid !== null && paid < totals.total && !customer;
+
+  const save = async () => {
+    if (reason || saving || paid === null) return;
+    setSaving(true);
+    setFailure(null);
+    try {
+      const payload = toSavePayload(basket, {
+        client_key: clientKey,
+        sale_date: farmDateString(new Date()),
+        customer_id: customer?.id ?? null,
+        paid_amount: paid,
+        paid_to_instrument_id: paid > 0 ? (account?.id ?? null) : null,
+        note: note.trim() || null,
+      });
+      const result = await apiFetch<CounterSaleResult>('/counter/sales', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      discard();
+      for (const queryKey of [['sale-scans'], ['stock-units'], ['items'], ['counter-sales'], ['counter-customers'], ['counter-stock-items']]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+      router.replace(`/sales/receipt?result=${encodeURIComponent(JSON.stringify(result))}` as Href);
+    } catch (err) {
+      setFailure(
+        err instanceof ApiError
+          ? { message: err.message, bottleIds: refusedBottleIds(err.extensions) }
+          : { message: "Couldn't save. Check your connection and try again.", bottleIds: [] },
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <FormScreen
+      title="Checkout"
+      submit={{
+        label: `Save sale · ${formatMoney(totals.total)}`,
+        onPress: () => void save(),
+        disabled: reason !== undefined,
+        loading: saving,
+        ...(reason ? { reason } : {}),
+      }}
+    >
+      <View style={styles.stack}>
+        <Card eyebrow="Bill">
+          <View style={styles.line}>
+            <AppText variant="body" color="muted">
+              Items
+            </AppText>
+            <AppText variant="body">{formatMoney(totals.subtotal)}</AppText>
+          </View>
+          {totals.discount > 0 ? (
+            <View style={styles.line}>
+              <AppText variant="body" color="muted">
+                Discounts
+              </AppText>
+              <AppText variant="body">−{formatMoney(totals.discount)}</AppText>
+            </View>
+          ) : null}
+          <View style={styles.line}>
+            <AppText variant="bodyStrong">Total</AppText>
+            <AppText variant="h2">{formatMoney(totals.total)}</AppText>
+          </View>
+        </Card>
+
+        <View style={styles.stack}>
+          <SegmentedToggle<Kind>
+            value={kind}
+            onChange={(k) => setDiscount(k, k === 'NONE' ? '' : off)}
+            options={[
+              { value: 'NONE', label: 'No bill discount' },
+              { value: 'FLAT', label: '৳ off' },
+              { value: 'PERCENT', label: '% off' },
+            ]}
+          />
+          {kind !== 'NONE' ? (
+            <NumberField
+              label={kind === 'FLAT' ? 'Discount on the bill (৳)' : 'Discount on the bill (%)'}
+              value={off}
+              onChangeText={(v) => setDiscount(kind, v)}
+              {...(billError ? { error: billError } : {})}
+            />
+          ) : null}
+        </View>
+
+        <CustomerPicker
+          value={customer}
+          onChange={setCustomer}
+          {...(customerMissing ? { error: 'Choose the customer — something is still due' } : {})}
+        />
+
+        <View style={styles.stack}>
+          <NumberField label="Paid now" value={paidText} onChangeText={setPaidText} />
+          <View style={styles.quick}>
+            <View style={styles.flex}>
+              <Button variant="secondary" label="Full" onPress={() => setPaidText(String(totals.total))} />
+            </View>
+            <View style={styles.flex}>
+              <Button variant="secondary" label="None" onPress={() => setPaidText('0')} />
+            </View>
+          </View>
+          {due !== null ? (
+            <AppText variant="bodyStrong" color={due > 0 ? 'warning' : 'success'}>
+              {due > 0 ? `Due after this: ${formatMoney(due)}` : 'Paid in full'}
+            </AppText>
+          ) : null}
+        </View>
+
+        {paid !== null && paid > 0 ? (
+          <PickerField<CounterAccount>
+            label="Paid into"
+            value={account}
+            options={accounts.data ?? []}
+            getKey={(a) => a.id}
+            getLabel={(a) => a.label}
+            getSubLabel={(a) => a.type.replace(/_/g, ' ').toLowerCase()}
+            onChange={setAccount}
+            loading={accounts.isLoading}
+            {...(accounts.isError ? { onRetry: () => void accounts.refetch() } : {})}
+          />
+        ) : null}
+
+        <TextField label="Note (optional)" value={note} onChangeText={setNote} />
+
+        {failure ? (
+          <Card>
+            <AppText variant="bodyStrong" color="critical">
+              Not saved
+            </AppText>
+            <AppText variant="body">{failure.message}</AppText>
+            {failure.bottleIds.length > 0 ? (
+              <Button
+                variant="secondary"
+                label="Remove these bottles"
+                onPress={() => {
+                  update((b) => removeBottles(b, failure.bottleIds));
+                  setFailure(null);
+                  router.replace('/sales/new' as Href);
+                }}
+              />
+            ) : null}
+          </Card>
+        ) : null}
+      </View>
+    </FormScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  stack: { gap: Spacing.md },
+  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: Spacing.xs },
+  quick: { flexDirection: 'row', gap: Spacing.md },
+});

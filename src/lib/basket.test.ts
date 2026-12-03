@@ -16,6 +16,8 @@ import {
   lineQuantity,
   parseBasket,
   readyToSave,
+  refusedBottleIds,
+  removeBottles,
   removeLine,
   serializeBasket,
   setPrice,
@@ -181,6 +183,24 @@ const stock = (over: Partial<Omit<StockLine, 'kind'>> = {}): Omit<StockLine, 'ki
   assert.equal(netOf(2, 1300, { type: 'FLAT', value: 100 }), 2500);
   assert.equal(netOf(2, 1300, { type: 'PERCENT', value: 10 }), 2340);
   assert.equal(netOf(1, 100, { type: 'FLAT', value: 500 }), 0); // never negative
+}
+
+// ── Save refused some bottles: read which, and take them out ──
+{
+  const a = unit({ cost: '100.00' });
+  const b = unit({ cost: '200.00' });
+  const c = unit({ item_id: 'amino', item_name: 'Amino' });
+  let basket = addBottle(addBottle(addBottle(emptyBasket(), a).basket, b).basket, c).basket;
+  assert.deepEqual(refusedBottleIds({ bottles: [{ id: a.id, reason: 'Already sold' }, { id: 'zzz', reason: 'x' }] }), [a.id, 'zzz']);
+  assert.deepEqual(refusedBottleIds(undefined), []);
+  assert.deepEqual(refusedBottleIds({ bottles: 'nope' }), []);
+  const without = removeBottles(basket, [a.id]);
+  assert.deepEqual(qrLine(without).unit_ids, [b.id]);
+  assert.deepEqual(qrLine(without).costs, [200]); // costs stay lined up with the bottles
+  // A line left with no bottles goes; others stay.
+  const gone = removeBottles(without, [b.id]);
+  assert.deepEqual(gone.lines.map(lineKey), ['qr:amino']);
+  assert.deepEqual(removeBottles(basket, []), basket);
 }
 
 console.log('basket: ok');

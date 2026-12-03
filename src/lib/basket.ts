@@ -94,6 +94,24 @@ export const removeLine = (b: Basket, key: string): Basket => ({
   lines: b.lines.filter((l) => lineKey(l) !== key),
 });
 
+/** Take these bottles out of the basket (Save refused them); a line left with none goes too. */
+export function removeBottles(b: Basket, ids: string[]): Basket {
+  if (ids.length === 0) return b;
+  const lines = b.lines.flatMap((l): Line[] => {
+    if (l.kind === 'STOCK') return [l];
+    const keep = l.unit_ids.map((id, i) => ({ id, cost: l.costs[i] ?? 0 })).filter((x) => !ids.includes(x.id));
+    return keep.length === 0 ? [] : [{ ...l, unit_ids: keep.map((x) => x.id), costs: keep.map((x) => x.cost) }];
+  });
+  return { ...b, lines };
+}
+
+/** The bottle ids a refused Save names (`extensions.bottles[].id`); anything else gives none. */
+export function refusedBottleIds(extensions: unknown): string[] {
+  const bottles = (extensions as { bottles?: unknown } | undefined)?.bottles;
+  if (!Array.isArray(bottles)) return [];
+  return bottles.flatMap((x) => (x && typeof (x as { id?: unknown }).id === 'string' ? [(x as { id: string }).id] : []));
+}
+
 const off = (gross: number, d: Discount | null) =>
   d === null ? 0 : d.type === 'FLAT' ? d.value : (gross * d.value) / 100;
 

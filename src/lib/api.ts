@@ -40,7 +40,7 @@ type Problem = {
   title: string;
   status: number;
   detail: string;
-  extensions?: { fields?: Record<string, string>; code?: string };
+  extensions?: { fields?: Record<string, string>; code?: string; [key: string]: unknown };
 };
 
 /**
@@ -54,6 +54,8 @@ export class ApiError extends Error {
   fields?: Record<string, string>;
   /** Machine-readable reason on some 4xx, e.g. PASSWORD_CHANGE_REQUIRED. */
   code?: string;
+  /** The rest of the problem's extensions, e.g. the bottles a counter Save refused. */
+  extensions?: Record<string, unknown>;
 
   constructor(status: number, body: unknown) {
     const problem = toProblem(status, body);
@@ -62,6 +64,7 @@ export class ApiError extends Error {
     this.status = status;
     this.fields = problem.extensions?.fields;
     this.code = problem.extensions?.code;
+    this.extensions = problem.extensions;
   }
 
   /** True when this 409 is the offline-replay case — the write already landed
