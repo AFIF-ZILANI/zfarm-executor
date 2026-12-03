@@ -33,9 +33,24 @@ export type StockLine = {
 };
 
 export type Line = QrLine | StockLine;
-export type Basket = { warehouse_id: string | null; lines: Line[]; bill_discount: Discount | null };
+export type Basket = {
+  warehouse_id: string | null;
+  lines: Line[];
+  bill_discount: Discount | null;
+  /** The Save request's client_key. It lives with the basket (not the checkout screen), so if a Save's response is
+   *  lost and the manager comes back, saving again is the same Save: the server returns the bill it already made
+   *  instead of selling twice. Gone with the basket once the sale is saved or discarded. */
+  save_key: string | null;
+};
 
-export const emptyBasket = (): Basket => ({ warehouse_id: null, lines: [], bill_discount: null });
+export const emptyBasket = (): Basket => ({ warehouse_id: null, lines: [], bill_discount: null, save_key: null });
+
+/** Gives the basket its Save key if it has none yet; an existing key is kept. */
+export const withSaveKey = (b: Basket, make: () => string): Basket => (b.save_key ? b : { ...b, save_key: make() });
+
+/** The warehouse is chosen once: stock already in the basket was checked against it, and Save takes all of the
+ *  basket's stock from the one warehouse. */
+export const canChangeWarehouse = (b: Basket): boolean => !b.lines.some((l) => l.kind === 'STOCK');
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const num = (s: string) => Number(s);
@@ -228,7 +243,12 @@ export function parseBasket(raw: string | null): Basket {
   try {
     const v = JSON.parse(raw) as Partial<Basket> | null;
     if (!v || !Array.isArray(v.lines)) return emptyBasket();
-    return { warehouse_id: v.warehouse_id ?? null, lines: v.lines, bill_discount: v.bill_discount ?? null };
+    return {
+      warehouse_id: v.warehouse_id ?? null,
+      lines: v.lines,
+      bill_discount: v.bill_discount ?? null,
+      save_key: v.save_key ?? null,
+    };
   } catch {
     return emptyBasket();
   }

@@ -15,6 +15,8 @@ import type { CounterStockItem, Warehouse } from '@/lib/types';
 type Props = {
   visible: boolean;
   warehouseId: string | null;
+  /** True once stock is in the basket: Save takes all of it from one warehouse, so it can't be switched. */
+  warehouseLocked: boolean;
   /** The warehouse is chosen once per basket; the screen keeps it. */
   onWarehouse: (id: string) => void;
   onClose: () => void;
@@ -22,7 +24,7 @@ type Props = {
 };
 
 /** Bought stock (feed, husk, ...) added to the basket by hand: warehouse, item, unit, quantity, then its price. */
-export function AddStockSheet({ visible, warehouseId, onWarehouse, onClose, onAdd }: Props) {
+export function AddStockSheet({ visible, warehouseId, warehouseLocked, onWarehouse, onClose, onAdd }: Props) {
   const [item, setItem] = useState<CounterStockItem | null>(null);
   const [unit, setUnit] = useState<CounterStockItem['units'][number] | null>(null);
   const [quantity, setQuantity] = useState('');
@@ -105,6 +107,8 @@ export function AddStockSheet({ visible, warehouseId, onWarehouse, onClose, onAd
               reset();
             }}
             loading={warehouses.isLoading}
+            disabled={warehouseLocked}
+            {...(warehouseLocked ? { helper: 'Stock is already in this sale from this warehouse.' } : {})}
             {...(warehouses.isError ? { onRetry: () => void warehouses.refetch() } : {})}
           />
           {warehouseId ? (

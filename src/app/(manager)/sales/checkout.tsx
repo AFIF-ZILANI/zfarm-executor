@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
@@ -16,7 +16,15 @@ import { TextField } from '@/components/ui/text-field';
 import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
 import { ApiError, apiFetch, useGetData } from '@/lib/api';
-import { billTotals, lineNet, readyToSave, refusedBottleIds, removeBottles, toSavePayload } from '@/lib/basket';
+import {
+  billTotals,
+  lineNet,
+  readyToSave,
+  refusedBottleIds,
+  removeBottles,
+  toSavePayload,
+  withSaveKey,
+} from '@/lib/basket';
 import { useBasket } from '@/lib/basket-store';
 import { farmDateString } from '@/lib/farm';
 import { formatMoney } from '@/lib/format';
@@ -28,9 +36,12 @@ type Kind = 'NONE' | 'FLAT' | 'PERCENT';
  *  records the money together, or saves nothing. docs/superpowers/specs/2026-12-03-mobile-counter-sale-design.md. */
 export default function CheckoutScreen() {
   const queryClient = useQueryClient();
-  const { basket, update, discard } = useBasket();
-  // One per Save attempt, kept across retries: if a response is lost, resending returns the same bill.
-  const [clientKey] = useState(() => Crypto.randomUUID());
+  const { basket, update, discard, ready: basketReady } = useBasket();
+  // The basket's own Save key (made once, kept with the basket): if a response is lost, even after leaving this
+  // screen, saving again returns the same bill instead of selling twice.
+  useEffect(() => {
+    if (basketReady && !basket.save_key) update((b) => withSaveKey(b, Crypto.randomUUID));
+  }, [basketReady, basket.save_key, update]);
 
   const [customer, setCustomer] = useState<CounterCustomer | null>(null);
   const [kind, setKind] = useState<Kind>(basket.bill_discount?.type ?? 'NONE');
@@ -80,12 +91,13 @@ export default function CheckoutScreen() {
   const customerMissing = paid !== null && paid < totals.total && !customer;
 
   const save = async () => {
-    if (reason || saving || paid === null) return;
+    const key = basket.save_key;
+    if (reason || saving || paid === null || !key) return;
     setSaving(true);
     setFailure(null);
     try {
       const payload = toSavePayload(basket, {
-        client_key: clientKey,
+        client_key: key,
         sale_date: farmDateString(new Date()),
         customer_id: customer?.id ?? null,
         paid_amount: paid,
@@ -118,7 +130,7 @@ export default function CheckoutScreen() {
       submit={{
         label: `Save sale · ${formatMoney(totals.total)}`,
         onPress: () => void save(),
-        disabled: reason !== undefined,
+        disabled: reason !== undefined || !basket.save_key,
         loading: saving,
         ...(reason ? { reason } : {}),
       }}

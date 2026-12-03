@@ -9,6 +9,7 @@ import {
   basketStorageKey,
   belowCost,
   billTotals,
+  canChangeWarehouse,
   emptyBasket,
   lineKey,
   lineNet,
@@ -22,6 +23,7 @@ import {
   serializeBasket,
   setPrice,
   toSavePayload,
+  withSaveKey,
   type Basket,
   type QrLine,
   type StockLine,
@@ -201,6 +203,28 @@ const stock = (over: Partial<Omit<StockLine, 'kind'>> = {}): Omit<StockLine, 'ki
   const gone = removeBottles(without, [b.id]);
   assert.deepEqual(gone.lines.map(lineKey), ['qr:amino']);
   assert.deepEqual(removeBottles(basket, []), basket);
+}
+
+// ── the Save key lives with the basket, so a retry after a lost response is the same Save ──
+{
+  assert.equal(emptyBasket().save_key, null);
+  const keyed = withSaveKey(emptyBasket(), () => 'k1');
+  assert.equal(keyed.save_key, 'k1');
+  assert.equal(withSaveKey(keyed, () => 'k2').save_key, 'k1'); // kept across screens and retries
+  assert.equal(parseBasket(serializeBasket(keyed)).save_key, 'k1'); // and across closing the app
+  assert.equal(parseBasket('{"lines":[]}').save_key, null); // a basket stored before keys existed
+  const edited = setPrice(addBottle(keyed, unit()).basket, 'qr:colli', 10, null);
+  assert.equal(edited.save_key, 'k1'); // editing the basket doesn't change it
+  assert.equal(removeBottles(edited, [qrLine(edited).unit_ids[0]!]).save_key, 'k1');
+}
+
+// ── the warehouse is fixed once stock is in the basket ──
+{
+  assert.equal(canChangeWarehouse(emptyBasket()), true);
+  assert.equal(canChangeWarehouse(addBottle(emptyBasket(), unit()).basket), true); // QR lines don't use it
+  const withStock = addStockLine({ ...emptyBasket(), warehouse_id: 'wh1' }, stock());
+  assert.equal(canChangeWarehouse(withStock), false);
+  assert.equal(canChangeWarehouse(removeLine(withStock, 'stock:feed:BAG')), true);
 }
 
 console.log('basket: ok');

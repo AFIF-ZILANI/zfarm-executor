@@ -22,6 +22,7 @@ import {
   avgCost,
   belowCost,
   billTotals,
+  canChangeWarehouse,
   lineKey,
   lineNet,
   lineQuantity,
@@ -238,6 +239,7 @@ export default function NewSaleScreen() {
       <AddStockSheet
         visible={addingStock}
         warehouseId={basket.warehouse_id}
+        warehouseLocked={!canChangeWarehouse(basket)}
         onWarehouse={(id) => update((b) => ({ ...b, warehouse_id: id }))}
         onClose={() => setAddingStock(false)}
         onAdd={(line) => update((b) => addStockLine(b, line))}
