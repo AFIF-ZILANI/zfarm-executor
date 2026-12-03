@@ -97,12 +97,16 @@ export const removeLine = (b: Basket, key: string): Basket => ({
 const off = (gross: number, d: Discount | null) =>
   d === null ? 0 : d.type === 'FLAT' ? d.value : (gross * d.value) / 100;
 
-/** Quantity times price less the line's own discount; null while the line has no price. */
-export function lineNet(l: Line): number | null {
-  if (l.unit_price === null) return null;
-  const gross = lineQuantity(l) * l.unit_price;
-  return r2(Math.max(0, gross - off(gross, l.discount)));
+/** What `quantity` at `price` comes to after the line's own discount (never below zero). The price sheet uses this
+ *  before a line exists. */
+export function netOf(quantity: number, price: number, discount: Discount | null): number {
+  const gross = quantity * price;
+  return r2(Math.max(0, gross - off(gross, discount)));
 }
+
+/** Quantity times price less the line's own discount; null while the line has no price. */
+export const lineNet = (l: Line): number | null =>
+  l.unit_price === null ? null : netOf(lineQuantity(l), l.unit_price, l.discount);
 
 /** What one unit cost: the mean of the bottles' costs for QR (they may come from different lots). */
 export function avgCost(l: Line): number | null {

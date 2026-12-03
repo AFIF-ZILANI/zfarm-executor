@@ -12,6 +12,7 @@ import {
   emptyBasket,
   lineKey,
   lineNet,
+  netOf,
   lineQuantity,
   parseBasket,
   readyToSave,
@@ -172,6 +173,14 @@ const stock = (over: Partial<Omit<StockLine, 'kind'>> = {}): Omit<StockLine, 'ki
   assert.deepEqual(parseBasket('{nope'), emptyBasket());
   assert.deepEqual(parseBasket(null), emptyBasket());
   assert.deepEqual(parseBasket('{"lines":"x"}'), emptyBasket());
+}
+
+// ── the price sheet's own arithmetic, before a line exists ──
+{
+  assert.equal(netOf(2, 1300, null), 2600);
+  assert.equal(netOf(2, 1300, { type: 'FLAT', value: 100 }), 2500);
+  assert.equal(netOf(2, 1300, { type: 'PERCENT', value: 10 }), 2340);
+  assert.equal(netOf(1, 100, { type: 'FLAT', value: 500 }), 0); // never negative
 }
 
 console.log('basket: ok');
