@@ -87,8 +87,8 @@ export default function StockScreen() {
         ...WORKER_SHORTCUTS,
         { label: 'Link items', path: '/link', icon: 'maximize' as IconName },
         {
-          label: 'Sold packs',
-          path: '/sell-scan',
+          label: 'Sales',
+          path: '/sales',
           icon: 'shopping-bag' as IconName,
           count: waitingCount(saleScans.data ?? []),
         },

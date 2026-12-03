@@ -330,3 +330,96 @@ export type HouseCodedStock = {
   quantity: number | null;
 };
 
+
+// ── Counter sale (GET/POST /counter/*, manager level). Money is a decimal string on the wire. ──
+
+export type CounterLastPrice = { unit_price: string; unit: string | null } | null;
+
+/** GET /counter/units/:id -- what a scanned bottle is, how big, what it cost, what the item last sold at. */
+export type CounterUnit = {
+  id: string;
+  status: StockUnitStatus;
+  item_id: string;
+  item_name: string;
+  /** The item's base unit, which `size` is in. */
+  unit: string;
+  size: string;
+  /** What this bottle cost (landed). */
+  cost: string;
+  last_price: CounterLastPrice;
+};
+
+/** GET /counter/stock-items?warehouse_id= -- bought-stock items with a balance there. */
+export type CounterStockItem = {
+  item_id: string;
+  name: string;
+  base_unit: string;
+  /** In the base unit. */
+  available: string;
+  /** Units it can be sold in; the base unit first, factor "1". */
+  units: { unit: string; factor_to_base: string }[];
+  /** Landed average cost per base unit; null when never bought. */
+  cost_per_base: string | null;
+  last_price: CounterLastPrice;
+};
+
+export type CounterCustomer = { id: string; name: string; mobile: string; company: string | null; owed: string };
+export type CounterAccount = { id: string; label: string; type: string };
+
+export type CounterDiscount = { type: 'FLAT' | 'PERCENT'; value: number };
+
+/** POST /counter/sales body. */
+export type CounterSavePayload = {
+  client_key: string;
+  /** YYYY-MM-DD, the farm day. */
+  sale_date: string;
+  customer_id?: string;
+  warehouse_id?: string;
+  qr_lines: { item_id: string; unit_price: number; discount?: CounterDiscount; stock_unit_ids: string[] }[];
+  stock_lines: { item_id: string; unit: string; quantity: number; unit_price: number; discount?: CounterDiscount }[];
+  discount?: CounterDiscount;
+  paid_amount: number;
+  paid_to_instrument_id?: string;
+  note?: string;
+};
+
+export type CounterSaleResult = {
+  sales: { id: string; kind: 'CODED' | 'STOCK'; total: string; paid: string; due: string }[];
+  subtotal: string;
+  discount: string;
+  total: string;
+  paid: string;
+  due: string;
+  bottles: number;
+};
+
+/** GET /counter/sales rows. */
+export type CounterSaleRow = {
+  id: string;
+  kind: 'CODED' | 'STOCK';
+  sale_date: string;
+  customer_name: string | null;
+  total: string;
+  paid: string;
+  due: string;
+  status: 'ACTIVE' | 'CANCELLED';
+  /** A QR sale with packs still to scan out. */
+  waiting_scan: boolean;
+};
+
+/** GET /counter/sales/:id -- read-only, never carries cost. */
+export type CounterSaleDetail = CounterSaleRow & {
+  discount_type: 'FLAT' | 'PERCENT' | null;
+  discount_value: string | null;
+  lines: {
+    item_name: string;
+    quantity: string;
+    unit: string | null;
+    unit_price: string;
+    discount_type: 'FLAT' | 'PERCENT' | null;
+    discount_value: string | null;
+    total_price: string;
+    scanned: number;
+  }[];
+  payments: { date: string; amount: string; account: string | null }[];
+};

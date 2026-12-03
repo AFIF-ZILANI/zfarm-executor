@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 
-import { dayOfCycle, expectedCycleDays, setDayStartHour } from './farm';
+import { dayOfCycle, expectedCycleDays, farmDateString, setDayStartHour } from './farm';
 
 const placed = '2026-10-25T00:00:00.000Z';
 // A Dhaka wall-clock time (UTC+6) on the given day, wherever the phone or test machine is.
@@ -27,3 +27,8 @@ assert.equal(dayOfCycle(placed, at(2026, 10, 26, 3, 59)), 1);
 assert.equal(dayOfCycle(placed, at(2026, 10, 26, 4)), 2);
 assert.equal(dayOfCycle(placed, at(2026, 10, 25, 4)), 1);
 setDayStartHour(0);
+// The farm date a sale is stamped with (YYYY-MM-DD), Dhaka time shifted back by the day-start hour.
+assert.equal(farmDateString(new Date('2026-12-03T00:30:00Z'), 0), '2026-12-03'); // 06:30 in Dhaka
+assert.equal(farmDateString(new Date('2026-12-03T00:30:00Z'), 7), '2026-12-02'); // before a 07:00 day start
+assert.equal(farmDateString(new Date('2026-12-02T20:00:00Z'), 0), '2026-12-03'); // 02:00 in Dhaka, past midnight
+assert.equal(farmDateString(new Date('2026-12-02T20:00:00Z'), 4), '2026-12-02'); // ...but the farm day starts at 04:00

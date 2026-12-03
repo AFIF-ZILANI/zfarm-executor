@@ -131,6 +131,7 @@ Encoded in `src/lib/permissions.ts`.
 | `receive_stock` | ❌ | ✅ |
 | `report_discrepancy` | ❌ | ✅ |
 | `flag_low_stock` | ❌ | ✅ |
+| `sell_at_counter` | ❌ | ✅ |
 
 ---
 
@@ -657,6 +658,9 @@ Don't scope-creep these into this pass:
   "assist" nuance on weight sampling that the matrix leaves undefined.
 - **No recurring tasks.** Managers create each assignment.
 - ~~**No admin web Tasks page.**~~ **Shipped.** The dashboard has a Tasks page for assignments and the task catalog.
+- **Managers see the purchase cost of what they sell, and nothing else about the farm's money.** The counter
+  sale (§9) shows each item's cost beside its price so a price isn't set below it. Profit, balances and
+  supplier data stay on the web (`docs/superpowers/specs/2026-12-03-mobile-counter-sale-design.md`).
 - **Mobile never writes payroll.** It reads `PayrollRecord`; the monthly run
   stays Admin-only in `web/` (PRD §6.11).
 - ~~**No server-side permission enforcement.**~~ **Shipped** — see §3.
@@ -723,4 +727,8 @@ design doc it names, say more. The routes live under `src/app/`.
 | Vaccines | `vaccines/[batchId].tsx`, `vaccines/confirm.tsx` | A batch's vaccine plan as the house's worker reads it, and confirming a due dose by scanning the bottles |
 | Stock count (manager) | `(manager)/stock-count.tsx` | Scan everything at a place, then settle each missing unit (consumed, disposed, moved, returned) in bulk |
 | Sell scan (manager) | `(manager)/sell-scan.tsx` | A QR sale waits here until its packs are scanned out of stock, one scan per pack |
+| Sales (manager) | `(manager)/sales/index.tsx` | One place for regular sales: start or continue a sale, the Sold packs list, and this manager's recent sales |
+| New sale (manager) | `(manager)/sales/new.tsx` | The scan-first basket: scan QR bottles (a price pop-up with the purchase cost opens for each new item), add bought stock by hand, see everything in one table with price, cost and discount |
+| Checkout (manager) | `(manager)/sales/checkout.tsx`, `receipt.tsx` | Bill discount, customer (found or made on the spot; required unless paid in full), payment and the account it went into; Save writes the sale(s), takes the bottles out and records the money in one go. Needs a connection |
+| Sale detail (manager) | `(manager)/sales/[id].tsx` | A saved sale read-only: lines at sold prices, discounts, scan progress, payments. Never shows the farm's cost |
 | Fix usage (manager) | `fix-usage.tsx` | Correct or remove a wrong usage record, with a reason (`server/docs/api.md` §19.4) |

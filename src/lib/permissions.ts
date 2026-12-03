@@ -23,6 +23,7 @@ const MANAGER_CAPABILITIES = [
   'receive_stock',
   'report_discrepancy',
   'flag_low_stock',
+  'sell_at_counter',
 ] as const;
 
 export const CAPABILITIES = {
