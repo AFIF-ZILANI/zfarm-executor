@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -90,6 +90,9 @@ type QrScannerProps = {
   labels?: ScanLabels;
   /** While set, scanning is paused and the card replaces the result list. */
   pending?: PendingCard | null;
+  /** Anything the screen needs to ask mid-scan (the counter sale's price sheet). While set, scanning is paused and
+   *  this replaces the result list, like `pending` does. */
+  overlay?: ReactNode;
   /** Rows for this session, newest first. Owned by the parent. */
   rows: ScanRow[];
   /** Emits one row per completed attempt; the parent prepends it. Passing a
@@ -121,6 +124,7 @@ export function QrScanner({
   remaining = null,
   labels = DEFAULT_LABELS,
   pending = null,
+  overlay = null,
   parallel = false,
 }: QrScannerProps) {
   const theme = useTheme();
@@ -281,7 +285,7 @@ export function QrScanner({
     async (payload: string) => {
       // A full target takes no more. The camera stops reading at 0 too; this covers the frames
       // already on their way when the last code landed.
-      if (offline || pending || pumpOf().room() === 0) return;
+      if (offline || pending || overlay || pumpOf().room() === 0) return;
       // Manual mode: a code waiting on the server may come back held for Confirm; don't read past it.
       if (limit.current === 1 && pumpOf().busy() > 0) return;
 
@@ -311,7 +315,7 @@ export function QrScanner({
       tick();
       pumpOf().push(outcome.id);
     },
-    [offline, pending, labels, show, pumpOf],
+    [offline, pending, overlay, labels, show, pumpOf],
   );
 
   // Only a code sitting inside the square counts. One outside it is ignored, with a nudge every
@@ -512,6 +516,8 @@ export function QrScanner({
                 <Button label={pending.confirmLabel} onPress={() => void confirm(pending)} loading={pending.busy} />
                 <Button variant="ghost" label="Cancel" onPress={() => cancel(pending)} disabled={pending.busy} block />
               </View>
+            ) : overlay ? (
+              <View style={styles.pending}>{overlay}</View>
             ) : (
               <>
                 {rows.length === 0 ? (
