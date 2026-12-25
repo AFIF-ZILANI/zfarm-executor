@@ -18,6 +18,8 @@ export type QrLine = {
   unit_price: number | null;
   discount: Discount | null;
   last_price: number | null;
+  /** Saved without a price, priced on the sale later (optional: baskets stored before it have none). */
+  price_later?: boolean;
 };
 
 /** Bought stock added by hand, in the unit it is sold in. */
@@ -30,6 +32,7 @@ export type StockLine = {
   cost_per_unit: number | null;
   unit_price: number | null;
   discount: Discount | null;
+  price_later?: boolean;
 };
 
 export type Line = QrLine | StockLine;
@@ -102,7 +105,17 @@ export function addStockLine(b: Basket, l: Omit<StockLine, 'kind'>): Basket {
 }
 
 export const setPrice = (b: Basket, key: string, unit_price: number | null, discount: Discount | null): Basket =>
-  replace(b, key, (l) => ({ ...l, unit_price, discount }));
+  replace(b, key, (l) => ({ ...l, unit_price, discount, price_later: false }));
+
+/** "Price later": the line is saved without a price and priced on the sale afterwards
+ *  (docs/superpowers/specs/2026-12-25-price-later-sales-design.md). */
+export const setPriceLater = (b: Basket, key: string): Basket =>
+  replace(b, key, (l) => ({ ...l, unit_price: null, discount: null, price_later: true }));
+
+/** Has a price, or was left to price later: either way nothing more is needed before checkout. */
+export const lineSettled = (l: Line): boolean => l.unit_price !== null || l.price_later === true;
+
+export const laterCount = (b: Basket): number => b.lines.filter((l) => l.unit_price === null && l.price_later).length;
 
 export const removeLine = (b: Basket, key: string): Basket => ({
   ...b,
@@ -156,19 +169,20 @@ export function belowCost(l: Line): boolean {
 }
 
 /** subtotal = before any discount; discount = line + bill discounts; total = what the customer owes.
- *  Null while the basket is empty or any line is unpriced. */
-export function billTotals(b: Basket): { subtotal: number; discount: number; total: number } | null {
-  if (b.lines.length === 0) return null;
+ *  `later` = lines left to price later: then total is the priced lines only and there is no bill discount.
+ *  Null while the basket is empty or a line is neither priced nor left for later. */
+export function billTotals(b: Basket): { subtotal: number; discount: number; total: number; later: number } | null {
+  if (b.lines.length === 0 || !b.lines.every(lineSettled)) return null;
+  const later = laterCount(b);
   let subtotal = 0;
   let nets = 0;
   for (const l of b.lines) {
-    const net = lineNet(l);
-    if (net === null || l.unit_price === null) return null;
+    if (l.unit_price === null) continue;
     subtotal += lineQuantity(l) * l.unit_price;
-    nets += net;
+    nets += lineNet(l) ?? 0;
   }
-  const total = r2(Math.max(0, nets - off(nets, b.bill_discount)));
-  return { subtotal: r2(subtotal), discount: r2(subtotal - total), total };
+  const total = r2(Math.max(0, nets - (later ? 0 : off(nets, b.bill_discount))));
+  return { subtotal: r2(subtotal), discount: r2(subtotal - total), total, later };
 }
 
 /** Why Save can't go yet, or ok. `paid` is null until the manager has typed an amount or tapped None. */
@@ -179,8 +193,13 @@ export function readyToSave(
 ): { ok: true } | { ok: false; reason: string } {
   if (b.lines.length === 0) return { ok: false, reason: 'Add something to sell' };
   const totals = billTotals(b);
-  if (!totals) return { ok: false, reason: 'Set a price for every item' };
+  if (!totals) return { ok: false, reason: 'Set a price for every item, or choose Price later' };
   if (paid === null) return { ok: false, reason: 'Enter the amount paid (or tap None)' };
+  // Priced later: the bill isn't known, so any money now is the customer's advance -- and someone must owe it.
+  if (totals.later > 0) {
+    if (!customerId) return { ok: false, reason: 'Choose the customer — this sale is priced later' };
+    return { ok: true };
+  }
   if (r2(paid) > totals.total) return { ok: false, reason: 'Paid is more than the bill' };
   if (r2(paid) < totals.total && !customerId) {
     return { ok: false, reason: 'Choose the customer — something is still due' };
@@ -188,9 +207,13 @@ export function readyToSave(
   return { ok: true };
 }
 
-const priced = (l: Line): number => {
-  if (l.unit_price === null) throw new Error(`${l.item_name} has no price`);
-  return l.unit_price;
+/** The line's price fields: price and discount, or none at all for a line left to price later. */
+const priced = (l: Line): { unit_price?: number; discount?: Discount } => {
+  if (l.unit_price === null) {
+    if (l.price_later) return {};
+    throw new Error(`${l.item_name} has no price`);
+  }
+  return { unit_price: l.unit_price, ...(l.discount && { discount: l.discount }) };
 };
 
 /** The POST /counter/sales body. Leaves out what isn't set; throws if a line is unpriced (the UI never gets here). */
@@ -212,20 +235,9 @@ export function toSavePayload(
     sale_date: f.sale_date,
     ...(f.customer_id && { customer_id: f.customer_id }),
     ...(stock.length > 0 && b.warehouse_id && { warehouse_id: b.warehouse_id }),
-    qr_lines: qr.map((l) => ({
-      item_id: l.item_id,
-      unit_price: priced(l),
-      ...(l.discount && { discount: l.discount }),
-      stock_unit_ids: l.unit_ids,
-    })),
-    stock_lines: stock.map((l) => ({
-      item_id: l.item_id,
-      unit: l.unit,
-      quantity: l.quantity,
-      unit_price: priced(l),
-      ...(l.discount && { discount: l.discount }),
-    })),
-    ...(b.bill_discount && { discount: b.bill_discount }),
+    qr_lines: qr.map((l) => ({ item_id: l.item_id, ...priced(l), stock_unit_ids: l.unit_ids })),
+    stock_lines: stock.map((l) => ({ item_id: l.item_id, unit: l.unit, quantity: l.quantity, ...priced(l) })),
+    ...(b.bill_discount && laterCount(b) === 0 && { discount: b.bill_discount }),
     paid_amount: f.paid_amount,
     ...(f.paid_to_instrument_id && { paid_to_instrument_id: f.paid_to_instrument_id }),
     ...(f.note && { note: f.note }),

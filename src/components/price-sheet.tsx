@@ -25,8 +25,8 @@ type PriceSheetProps = {
   initialDiscount: Discount | null;
   confirmLabel: string;
   onConfirm: (price: number, discount: Discount | null) => void;
-  /** Leave the price for later (the table marks it). */
-  onSkip?: () => void;
+  /** "Price later": save the sale without this price and set it on the sale afterwards. */
+  onLater?: () => void;
 };
 
 /**
@@ -43,7 +43,7 @@ export function PriceSheet({
   initialDiscount,
   confirmLabel,
   onConfirm,
-  onSkip,
+  onLater,
 }: PriceSheetProps) {
   const [price, setPrice] = useState(initialPrice === null ? '' : String(initialPrice));
   const [kind, setKind] = useState<Kind>(initialDiscount?.type ?? 'NONE');
@@ -122,7 +122,15 @@ export function PriceSheet({
         onPress={() => onConfirm(priceNum, discount)}
         disabled={priceNum <= 0 || !!offError}
       />
-      {onSkip ? <Button variant="ghost" label="Skip" onPress={onSkip} block /> : null}
+      {onLater ? (
+        <>
+          <Button variant="secondary" label="Price later" icon="clock" onPress={onLater} />
+          <AppText variant="caption" color="muted">
+            Not agreed yet? Save the sale now and set the price on it later. Money taken counts as the customer&apos;s
+            advance.
+          </AppText>
+        </>
+      ) : null}
     </View>
   );
 }

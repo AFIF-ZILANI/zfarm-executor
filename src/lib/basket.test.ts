@@ -22,6 +22,9 @@ import {
   removeLine,
   serializeBasket,
   setPrice,
+  setPriceLater,
+  lineSettled,
+  laterCount,
   toSavePayload,
   withSaveKey,
   type Basket,
@@ -117,11 +120,11 @@ const stock = (over: Partial<Omit<StockLine, 'kind'>> = {}): Omit<StockLine, 'ki
   assert.equal(billTotals(b), null); // unpriced
   assert.equal(billTotals(emptyBasket()), null); // nothing in it
   b = setPrice(b, 'qr:colli', 1300, null);
-  assert.deepEqual(billTotals(b), { subtotal: 2600, discount: 0, total: 2600 });
+  assert.deepEqual(billTotals(b), { subtotal: 2600, discount: 0, total: 2600, later: 0 });
   b = { ...b, bill_discount: { type: 'PERCENT', value: 5 } };
-  assert.deepEqual(billTotals(b), { subtotal: 2600, discount: 130, total: 2470 });
+  assert.deepEqual(billTotals(b), { subtotal: 2600, discount: 130, total: 2470, later: 0 });
   b = { ...b, bill_discount: { type: 'FLAT', value: 100 } };
-  assert.deepEqual(billTotals(b), { subtotal: 2600, discount: 100, total: 2500 });
+  assert.deepEqual(billTotals(b), { subtotal: 2600, discount: 100, total: 2500, later: 0 });
 }
 
 // ── what blocks Save, in order ──
@@ -129,7 +132,7 @@ const stock = (over: Partial<Omit<StockLine, 'kind'>> = {}): Omit<StockLine, 'ki
   const empty = emptyBasket();
   assert.deepEqual(readyToSave(empty, 0, null), { ok: false, reason: 'Add something to sell' });
   let b = addBottle(empty, unit()).basket;
-  assert.deepEqual(readyToSave(b, 0, null), { ok: false, reason: 'Set a price for every item' });
+  assert.deepEqual(readyToSave(b, 0, null), { ok: false, reason: 'Set a price for every item, or choose Price later' });
   b = setPrice(b, 'qr:colli', 1000, null);
   assert.deepEqual(readyToSave(b, null, null), { ok: false, reason: 'Enter the amount paid (or tap None)' });
   assert.deepEqual(readyToSave(b, 1001, 'c1'), { ok: false, reason: 'Paid is more than the bill' });
@@ -228,3 +231,37 @@ const stock = (over: Partial<Omit<StockLine, 'kind'>> = {}): Omit<StockLine, 'ki
 }
 
 console.log('basket: ok');
+
+// ── price later: saved without a price, the money is an advance, a customer is needed ──
+{
+  let b = addStockLine({ ...emptyBasket(), warehouse_id: 'wh1' }, stock());
+  b = addBottle(b, unit()).basket;
+  b = setPrice(b, 'qr:colli', 150, null);
+  assert.equal(billTotals(b), null); // the feed line is neither priced nor left for later
+  b = setPriceLater(b, 'stock:feed:BAG');
+  assert.equal(lineSettled(b.lines[0]!), true);
+  assert.equal(laterCount(b), 1);
+  // Total is the priced part; a bill discount waits for the prices.
+  b = { ...b, bill_discount: { type: 'FLAT', value: 10 } };
+  assert.deepEqual(billTotals(b), { subtotal: 150, discount: 0, total: 150, later: 1 });
+  assert.deepEqual(readyToSave(b, 0, null), { ok: false, reason: 'Choose the customer — this sale is priced later' });
+  // Any amount is fine: it is the customer's advance, even more than the priced part.
+  assert.deepEqual(readyToSave(b, 5000, 'c1'), { ok: true });
+  const p = toSavePayload(b, {
+    client_key: 'k',
+    sale_date: '2026-12-25',
+    customer_id: 'c1',
+    paid_amount: 500,
+    paid_to_instrument_id: 'acc',
+    note: null,
+  });
+  assert.deepEqual(p.stock_lines, [{ item_id: 'feed', unit: 'BAG', quantity: 2 }]);
+  assert.equal(p.qr_lines[0]!.unit_price, 150);
+  assert.equal(p.discount, undefined);
+  // Pricing the line again takes it out of "later".
+  const repriced = setPrice(b, 'stock:feed:BAG', 1000, null);
+  assert.equal(laterCount(repriced), 0);
+  assert.equal(billTotals(repriced)!.total, 2140); // 150 + 2000, less the flat 10 now it applies
+}
+
+console.log('price later: ok');

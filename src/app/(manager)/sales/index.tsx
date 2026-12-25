@@ -126,9 +126,11 @@ export default function SalesScreen() {
                   </AppText>
                 </View>
                 <View style={styles.amounts}>
-                  <AppText variant="bodyStrong">{formatMoney(s.total)}</AppText>
+                  <AppText variant="bodyStrong">{s.price_pending ? '—' : formatMoney(s.total)}</AppText>
                   {s.status === 'CANCELLED' ? (
                     <StatusPill status="CANCELLED" />
+                  ) : s.price_pending ? (
+                    <StatusPill status="PENDING" label="Set price" />
                   ) : parseMoney(s.due) > 0 ? (
                     <StatusPill status="PENDING" label={`Due ${formatMoney(s.due)}`} />
                   ) : (

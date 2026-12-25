@@ -26,8 +26,10 @@ import {
   lineKey,
   lineNet,
   lineQuantity,
+  lineSettled,
   removeLine,
   setPrice,
+  setPriceLater,
   type Line,
 } from '@/lib/basket';
 import { useBasket } from '@/lib/basket-store';
@@ -91,20 +93,24 @@ export default function NewSaleScreen() {
   const headLine = headKey ? basket.lines.find((l) => lineKey(l) === headKey) : undefined;
   const editLine = editKey ? basket.lines.find((l) => lineKey(l) === editKey) : undefined;
   const totals = billTotals(basket);
-  const unpriced = basket.lines.filter((l) => l.unit_price === null).length;
+  const unpriced = basket.lines.filter((l) => !lineSettled(l)).length;
 
   return (
     <FormScreen
       title="New sale"
       submit={{
-        label: totals ? `Next · ${formatMoney(totals.total)}` : 'Next',
+        label: !totals
+          ? 'Next'
+          : totals.later > 0
+            ? `Next · ${totals.later} to price later`
+            : `Next · ${formatMoney(totals.total)}`,
         onPress: () => router.push('/sales/checkout' as Href),
         disabled: basket.lines.length === 0 || unpriced > 0,
         reason:
           basket.lines.length === 0
             ? 'Scan or add something to sell'
             : unpriced > 0
-              ? `Set a price for ${unpriced} ${unpriced === 1 ? 'item' : 'items'}`
+              ? `Set a price for ${unpriced} ${unpriced === 1 ? 'item' : 'items'}, or choose Price later`
               : undefined,
       }}
     >
@@ -165,8 +171,8 @@ export default function NewSaleScreen() {
                   style={styles.priceRow}
                 >
                   {l.unit_price === null ? (
-                    <AppText variant="bodyStrong" color="warning">
-                      Set price
+                    <AppText variant="bodyStrong" color="warning" style={styles.flex}>
+                      {l.price_later ? 'Price later' : 'Set price'}
                     </AppText>
                   ) : (
                     <View style={styles.flex}>
@@ -211,7 +217,10 @@ export default function NewSaleScreen() {
                 update((b) => setPrice(b, headKey!, price, discount));
                 setPriceQueue((q) => q.slice(1));
               }}
-              onSkip={() => setPriceQueue((q) => q.slice(1))}
+              onLater={() => {
+                update((b) => setPriceLater(b, headKey!));
+                setPriceQueue((q) => q.slice(1));
+              }}
             />
           ) : null
         }
@@ -230,6 +239,10 @@ export default function NewSaleScreen() {
             confirmLabel="Save price"
             onConfirm={(price, discount) => {
               update((b) => setPrice(b, editKey!, price, discount));
+              setEditKey(null);
+            }}
+            onLater={() => {
+              update((b) => setPriceLater(b, editKey!));
               setEditKey(null);
             }}
           />

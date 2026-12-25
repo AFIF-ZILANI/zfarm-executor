@@ -80,7 +80,7 @@ export function AddStockSheet({ visible, warehouseId, warehouseLocked, onWarehou
             });
             close();
           }}
-          onSkip={() => {
+          onLater={() => {
             onAdd({
               item_id: item.item_id,
               item_name: item.name,
@@ -89,6 +89,7 @@ export function AddStockSheet({ visible, warehouseId, warehouseLocked, onWarehou
               cost_per_unit: costPerUnit,
               unit_price: null,
               discount: null,
+              price_later: true,
             });
             close();
           }}

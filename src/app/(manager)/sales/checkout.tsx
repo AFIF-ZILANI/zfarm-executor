@@ -87,8 +87,10 @@ export default function CheckoutScreen() {
       : paid !== null && paid > 0 && !account
         ? 'Choose the account the money went into'
         : undefined);
-  const due = paid === null ? null : Math.max(0, Math.round((totals.total - paid) * 100) / 100);
-  const customerMissing = paid !== null && paid < totals.total && !customer;
+  // Price later: the bill isn't known, so money now is the customer's advance and a customer is a must.
+  const later = totals.later > 0;
+  const due = paid === null || later ? null : Math.max(0, Math.round((totals.total - paid) * 100) / 100);
+  const customerMissing = !customer && (later || (paid !== null && paid < totals.total));
 
   const save = async () => {
     const key = basket.save_key;
@@ -112,7 +114,8 @@ export default function CheckoutScreen() {
       for (const queryKey of [['sale-scans'], ['stock-units'], ['items'], ['counter-sales'], ['counter-customers'], ['counter-stock-items']]) {
         void queryClient.invalidateQueries({ queryKey });
       }
-      router.replace(`/sales/receipt?result=${encodeURIComponent(JSON.stringify(result))}` as Href);
+      const extra = later ? `&later=${totals.later}&advance=${paid}` : '';
+      router.replace(`/sales/receipt?result=${encodeURIComponent(JSON.stringify(result))}${extra}` as Href);
     } catch (err) {
       setFailure(
         err instanceof ApiError
@@ -128,7 +131,7 @@ export default function CheckoutScreen() {
     <FormScreen
       title="Checkout"
       submit={{
-        label: `Save sale · ${formatMoney(totals.total)}`,
+        label: later ? 'Save sale · price later' : `Save sale · ${formatMoney(totals.total)}`,
         onPress: () => void save(),
         disabled: reason !== undefined || !basket.save_key,
         loading: saving,
@@ -152,12 +155,18 @@ export default function CheckoutScreen() {
             </View>
           ) : null}
           <View style={styles.line}>
-            <AppText variant="bodyStrong">Total</AppText>
+            <AppText variant="bodyStrong">{later ? 'Priced so far' : 'Total'}</AppText>
             <AppText variant="h2">{formatMoney(totals.total)}</AppText>
           </View>
+          {later ? (
+            <AppText variant="caption" color="warning">
+              {totals.later} {totals.later === 1 ? 'item is' : 'items are'} priced later. Set the price from Recent
+              sales once it is agreed.
+            </AppText>
+          ) : null}
         </Card>
 
-        <View style={styles.stack}>
+        {later ? null : <View style={styles.stack}>
           <SegmentedToggle<Kind>
             value={kind}
             onChange={(k) => setDiscount(k, k === 'NONE' ? '' : off)}
@@ -175,24 +184,35 @@ export default function CheckoutScreen() {
               {...(billError ? { error: billError } : {})}
             />
           ) : null}
-        </View>
+        </View>}
 
         <CustomerPicker
           value={customer}
           onChange={setCustomer}
-          {...(customerMissing ? { error: 'Choose the customer — something is still due' } : {})}
+          {...(customerMissing
+            ? { error: later ? 'Choose the customer — this sale is priced later' : 'Choose the customer — something is still due' }
+            : {})}
         />
 
         <View style={styles.stack}>
-          <NumberField label="Paid now" value={paidText} onChangeText={setPaidText} />
+          <NumberField label={later ? 'Advance taken now' : 'Paid now'} value={paidText} onChangeText={setPaidText} />
           <View style={styles.quick}>
-            <View style={styles.flex}>
-              <Button variant="secondary" label="Full" onPress={() => setPaidText(String(totals.total))} />
-            </View>
+            {later ? null : (
+              <View style={styles.flex}>
+                <Button variant="secondary" label="Full" onPress={() => setPaidText(String(totals.total))} />
+              </View>
+            )}
             <View style={styles.flex}>
               <Button variant="secondary" label="None" onPress={() => setPaidText('0')} />
             </View>
           </View>
+          {later && paid !== null ? (
+            <AppText variant="caption" color="muted">
+              {paid > 0
+                ? `Kept as ${customer?.name ?? 'the customer'}'s advance and used on this sale once it is priced.`
+                : 'No money now: the full amount is due once it is priced.'}
+            </AppText>
+          ) : null}
           {due !== null ? (
             <AppText variant="bodyStrong" color={due > 0 ? 'warning' : 'success'}>
               {due > 0 ? `Due after this: ${formatMoney(due)}` : 'Paid in full'}

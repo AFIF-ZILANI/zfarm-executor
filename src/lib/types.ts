@@ -375,8 +375,9 @@ export type CounterSavePayload = {
   sale_date: string;
   customer_id?: string;
   warehouse_id?: string;
-  qr_lines: { item_id: string; unit_price: number; discount?: CounterDiscount; stock_unit_ids: string[] }[];
-  stock_lines: { item_id: string; unit: string; quantity: number; unit_price: number; discount?: CounterDiscount }[];
+  /** unit_price left out = price later. */
+  qr_lines: { item_id: string; unit_price?: number; discount?: CounterDiscount; stock_unit_ids: string[] }[];
+  stock_lines: { item_id: string; unit: string; quantity: number; unit_price?: number; discount?: CounterDiscount }[];
   discount?: CounterDiscount;
   paid_amount: number;
   paid_to_instrument_id?: string;
@@ -405,6 +406,8 @@ export type CounterSaleRow = {
   status: 'ACTIVE' | 'CANCELLED';
   /** A QR sale with packs still to scan out. */
   waiting_scan: boolean;
+  /** Saved with lines still to price: total is the priced lines only (older servers leave it out). */
+  price_pending?: boolean;
 };
 
 /** GET /counter/sales/:id -- read-only, never carries cost. */
@@ -412,6 +415,8 @@ export type CounterSaleDetail = CounterSaleRow & {
   discount_type: 'FLAT' | 'PERCENT' | null;
   discount_value: string | null;
   lines: {
+    id: string;
+    price_pending: boolean;
     item_name: string;
     quantity: string;
     unit: string | null;

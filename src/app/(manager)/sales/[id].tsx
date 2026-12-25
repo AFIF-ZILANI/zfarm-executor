@@ -1,6 +1,11 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 
+import { SheetModal } from '@/components/price-sheet';
+import { Button } from '@/components/ui/button';
+import { NumberField } from '@/components/ui/number-field';
 import { Screen } from '@/components/ui/screen';
 import { Header } from '@/components/ui/header';
 import { Card } from '@/components/ui/card';
@@ -9,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StatusPill } from '@/components/ui/status-pill';
 import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
-import { useGetData } from '@/lib/api';
+import { ApiError, apiFetch, useGetData } from '@/lib/api';
 import { formatMoney, parseMoney } from '@/lib/format';
 import type { CounterSaleDetail } from '@/lib/types';
 
@@ -25,6 +30,8 @@ export default function SaleDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sale = useGetData<CounterSaleDetail>(`/counter/sales/${id}`, ['counter-sales', id]);
   const s = sale.data;
+  const [pricing, setPricing] = useState(false);
+  const pending = s?.lines.filter((l) => l.price_pending) ?? [];
 
   return (
     <Screen>
@@ -45,21 +52,40 @@ export default function SaleDetailScreen() {
                 {formatDate(s.sale_date)}
               </AppText>
             </View>
-            {s.status === 'CANCELLED' ? <StatusPill status="CANCELLED" /> : null}
+            {s.status === 'CANCELLED' ? (
+              <StatusPill status="CANCELLED" />
+            ) : s.price_pending ? (
+              <StatusPill status="PENDING" label="Price pending" />
+            ) : null}
           </View>
+
+          {pending.length > 0 ? (
+            <Card>
+              <AppText variant="bodyStrong" color="warning">
+                {pending.length} {pending.length === 1 ? 'item needs' : 'items need'} a price
+              </AppText>
+              <AppText variant="caption" color="muted">
+                Any advance the customer gave is used on this sale once it is priced.
+              </AppText>
+              <Button label="Set prices" icon="tag" onPress={() => setPricing(true)} />
+            </Card>
+          ) : null}
 
           <Card eyebrow="Items">
             {s.lines.map((l, i) => (
-              <View key={i} style={styles.item}>
+              <View key={l.id ?? i} style={styles.item}>
                 <View style={styles.line}>
                   <AppText variant="bodyStrong" style={styles.flex} numberOfLines={2}>
                     {l.item_name}
                   </AppText>
-                  <AppText variant="bodyStrong">{formatMoney(l.total_price)}</AppText>
+                  <AppText variant="bodyStrong" color={l.price_pending ? 'warning' : 'ink'}>
+                    {l.price_pending ? 'Price later' : formatMoney(l.total_price)}
+                  </AppText>
                 </View>
                 <AppText variant="caption" color="muted">
                   {parseMoney(l.quantity)}
-                  {l.unit ? ` ${l.unit.toLowerCase()}` : s.kind === 'CODED' ? ' bottles' : ''} × {formatMoney(l.unit_price)}
+                  {l.unit ? ` ${l.unit.toLowerCase()}` : s.kind === 'CODED' ? ' bottles' : ''}
+                  {l.price_pending ? '' : ` × ${formatMoney(l.unit_price)}`}
                   {discountText(l.discount_type, l.discount_value) ? ` · ${discountText(l.discount_type, l.discount_value)}` : ''}
                   {s.kind === 'CODED' ? ` · ${l.scanned} of ${parseMoney(l.quantity)} scanned` : ''}
                 </AppText>
@@ -71,9 +97,13 @@ export default function SaleDetailScreen() {
             {discountText(s.discount_type, s.discount_value) ? (
               <Row label="Bill discount" value={discountText(s.discount_type, s.discount_value)!} />
             ) : null}
-            <Row label="Total" value={formatMoney(s.total)} strong />
-            <Row label="Paid" value={formatMoney(s.paid)} />
-            <Row label="Due" value={formatMoney(s.due)} strong />
+            <Row label={s.price_pending ? 'Priced so far' : 'Total'} value={formatMoney(s.total)} strong />
+            {s.price_pending ? null : (
+              <>
+                <Row label="Paid" value={formatMoney(s.paid)} />
+                <Row label="Due" value={formatMoney(s.due)} strong />
+              </>
+            )}
             {s.payments.map((p, i) => (
               <AppText key={i} variant="caption" color="muted">
                 {formatDate(p.date)} · {formatMoney(p.amount)}
@@ -89,7 +119,70 @@ export default function SaleDetailScreen() {
           ) : null}
         </View>
       )}
+      <SheetModal visible={pricing} onClose={() => setPricing(false)}>
+        {pricing && s ? <SetPrices saleId={s.id} lines={pending} onDone={() => setPricing(false)} /> : null}
+      </SheetModal>
     </Screen>
+  );
+}
+
+/** Prices for the lines the sale was saved without. The server works the total out again and uses the customer's
+ *  advance on it (docs/superpowers/specs/2026-12-25-price-later-sales-design.md). */
+function SetPrices({
+  saleId,
+  lines,
+  onDone,
+}: {
+  saleId: string;
+  lines: CounterSaleDetail['lines'];
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = lines.every((l) => Number(prices[l.id]) > 0);
+  const total = lines.reduce((sum, l) => sum + parseMoney(l.quantity) * (Number(prices[l.id]) || 0), 0);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await apiFetch(`/counter/sales/${saleId}/prices`, {
+        method: 'PATCH',
+        body: JSON.stringify({ lines: lines.map((l) => ({ id: l.id, unit_price: Number(prices[l.id]) })) }),
+      });
+      for (const queryKey of [['counter-sales'], ['counter-customers']]) void queryClient.invalidateQueries({ queryKey });
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't save. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={styles.stack}>
+      <AppText variant="h2">Set prices</AppText>
+      {lines.map((l, i) => (
+        <NumberField
+          key={l.id}
+          label={`${l.item_name} · ${parseMoney(l.quantity)}${l.unit ? ` ${l.unit.toLowerCase()}` : ' bottles'}, price for each`}
+          value={prices[l.id] ?? ''}
+          onChangeText={(v) => setPrices((p) => ({ ...p, [l.id]: v }))}
+          autoFocus={i === 0}
+        />
+      ))}
+      {total > 0 ? (
+        <AppText variant="bodyStrong">These items come to {formatMoney(total)}</AppText>
+      ) : null}
+      {error ? (
+        <AppText variant="body" color="critical">
+          {error}
+        </AppText>
+      ) : null}
+      <Button label="Save prices" onPress={() => void save()} disabled={!ready} loading={saving} />
+    </View>
   );
 }
 
