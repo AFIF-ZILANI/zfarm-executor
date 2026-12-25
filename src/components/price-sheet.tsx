@@ -150,7 +150,9 @@ export function SheetModal({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* The 85% cap lives here, against the screen. On the ScrollView it was 85% of this wrapper, which is the
+          content's own height, so the bottom 15% (Cancel) was always cut off and the page showed through. */}
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           style={[styles.sheet, { backgroundColor: theme.surface }]}
@@ -168,5 +170,6 @@ const styles = StyleSheet.create({
   wrap: { gap: Spacing.md },
   costRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { maxHeight: '85%', borderTopLeftRadius: Radius.card, borderTopRightRadius: Radius.card },
+  sheetWrap: { maxHeight: '85%' },
+  sheet: { flexShrink: 1, borderTopLeftRadius: Radius.card, borderTopRightRadius: Radius.card },
 });
