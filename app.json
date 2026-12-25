@@ -2,7 +2,7 @@
   "expo": {
     "name": "ZFarm Executor",
     "slug": "zfarm",
-    "version": "1.0.17",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/brand/ios/AppIcon-light-1024.png",
     "scheme": "zfarm",
@@ -16,7 +16,7 @@
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "pan",
       "package": "com.zerod.fms",
-      "versionCode": 18,
+      "versionCode": 19,
       "permissions": [
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ]
