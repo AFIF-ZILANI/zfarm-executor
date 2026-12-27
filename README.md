@@ -56,7 +56,7 @@ Every write is queued on the phone first and lands on the server exactly once wh
 | **Stock count:** scan everything at a place, then settle the missing units in one go | | ✓ |
 | **Fix usage:** correct or remove a wrong usage record, with a reason | | ✓ |
 | **Sell scan:** scan a QR sale's bottles out of stock | | ✓ |
-| **Count birds:** the phone films, a laptop on the same Wi-Fi counts ([bird-counter](https://github.com/AFIF-ZILANI/bird-counter)), with a history on the phone | ✓ | ✓ |
+| **Count birds:** the phone films, a laptop on the same Wi-Fi counts ([bird-counter-server](https://github.com/AFIF-ZILANI/bird-counter-server)), with a history on the phone | ✓ | ✓ |
 | Assign tasks, give points, see the team | | ✓ |
 | Move birds between houses, adjust stock, flag low stock, set feeding programs | | ✓ |
 

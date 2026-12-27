@@ -1,5 +1,5 @@
 /** Pure rules for Count birds: the laptop's address, and what a count leaves in the history. The laptop
- *  program is https://github.com/AFIF-ZILANI/bird-counter; the camera link is in lib/bird-stream.ts. */
+ *  program is https://github.com/AFIF-ZILANI/bird-counter-server; the camera link is in lib/bird-stream.ts. */
 
 /** What the laptop sends twice a second while the phone is connected. */
 export type LaptopState = {
