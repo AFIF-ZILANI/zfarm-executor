@@ -2,6 +2,7 @@ import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { getToken, notifyUnauthorized } from '@/lib/auth-token';
 import { fetchAllPages } from '@/lib/all-pages';
+import { friendlyErrorMessage, friendlyFieldMessage } from '@/lib/error-message';
 
 const API_PORT = 5085;
 
@@ -51,6 +52,8 @@ type Problem = {
  */
 export class ApiError extends Error {
   status: number;
+  /** What the server said, unedited: for matching specific cases. `message` is the friendly one, for showing. */
+  detail: string;
   fields?: Record<string, string>;
   /** Machine-readable reason on some 4xx, e.g. PASSWORD_CHANGE_REQUIRED. */
   code?: string;
@@ -59,10 +62,12 @@ export class ApiError extends Error {
 
   constructor(status: number, body: unknown) {
     const problem = toProblem(status, body);
-    super(problem.detail);
+    const fields = problem.extensions?.fields;
+    super(friendlyErrorMessage({ status, detail: problem.detail, fields }));
     this.name = 'ApiError';
     this.status = status;
-    this.fields = problem.extensions?.fields;
+    this.detail = problem.detail;
+    this.fields = fields;
     this.code = problem.extensions?.code;
     this.extensions = problem.extensions;
   }
@@ -70,11 +75,14 @@ export class ApiError extends Error {
   /** True when this 409 is the offline-replay case — the write already landed
    *  on an earlier attempt. See docs/offline-sync.md §4.1. */
   isReplayConflict(): boolean {
-    return this.status === 409 && this.message.toLowerCase().includes('idempotency_key');
+    return this.status === 409 && this.detail.toLowerCase().includes('idempotency_key');
   }
 
   fieldError(field: string): string | undefined {
-    return this.fields?.[field];
+    const raw = this.fields?.[field];
+    if (raw === undefined) return undefined;
+    const friendly = friendlyFieldMessage(raw);
+    return friendly === raw.trim() ? raw : `This ${friendly}.`;
   }
 }
 
