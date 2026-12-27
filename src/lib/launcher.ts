@@ -23,6 +23,7 @@ export function buildLauncher(isManager: boolean, houseId: string | null): Launc
     { label: 'Weight', description: 'Average sample weight', path: withHouse('/log/weight'), icon: 'bar-chart-2', tint: 'tintBlue' },
     { label: 'Environment', description: 'Temperature, humidity, gas', path: withHouse('/log/environment'), icon: 'thermometer', tint: 'tintBlue' },
     { label: 'Treatment', description: 'Medication or vaccination', path: withHouse('/log/treatment'), icon: 'plus-square', tint: 'tintGreen' },
+    { label: 'Count birds', description: 'Camera here, counting on the laptop', path: '/count-birds', icon: 'video', tint: 'tintBlue' },
   ];
 
   const stock: LauncherItem[] = [

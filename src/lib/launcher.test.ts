@@ -27,7 +27,7 @@ for (const p of MANAGER_ONLY_PATHS) {
 // --- contents ---------------------------------------------------------------
 assert.deepEqual(
   worker[0].items.map((i) => i.label),
-  ['Mortality', 'Weight', 'Environment', 'Treatment'],
+  ['Mortality', 'Weight', 'Environment', 'Treatment', 'Count birds'],
 );
 assert.deepEqual(worker[1].items.map((i) => i.label), ['Stock levels', 'Look up a code', 'Move to house', 'Use an item', 'Use supplies', 'Return to warehouse', 'Move supplies']);
 assert.deepEqual(
