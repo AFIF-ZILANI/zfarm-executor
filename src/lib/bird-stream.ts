@@ -1,4 +1,4 @@
-import Constants, { ExecutionEnvironment } from 'expo-constants';
+import { NativeModules } from 'react-native';
 import type { MediaStream } from 'react-native-webrtc';
 
 import type { LaptopState } from '@/lib/bird-count';
@@ -14,12 +14,15 @@ export type BirdStream = {
   close: () => void;
 };
 
-/** WebRTC is native code Expo Go doesn't have. Loaded here, on use, so every other screen still runs there. */
+/** WebRTC is native code Expo Go doesn't have, and the library throws on import without it. Asks for the native
+ *  part itself: Expo Go doesn't always call itself Expo Go in Constants.executionEnvironment. */
 export function loadWebRTC(): typeof import('react-native-webrtc') | null {
-  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return null;
+  if (!NativeModules.WebRTCModule) return null;
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   return require('react-native-webrtc');
 }
+
+export const NEEDS_INSTALLED_APP = "Counting doesn't work in Expo Go. Open the installed ZFarm app instead.";
 
 /** Sends the back camera to the laptop over the local Wi-Fi. Resolves once the laptop has answered. */
 export async function connectToLaptop(
@@ -27,7 +30,7 @@ export async function connectToLaptop(
   on: { state: (s: LaptopState) => void; lost: () => void },
 ): Promise<BirdStream> {
   const rtc = loadWebRTC();
-  if (!rtc) throw new Error('Streaming needs the installed ZFarm app. It does not work in Expo Go.');
+  if (!rtc) throw new Error(NEEDS_INSTALLED_APP);
 
   const stream = await rtc.mediaDevices
     .getUserMedia({ audio: false, video: { facingMode: 'environment', width: 1280, height: 720, frameRate: 30 } })

@@ -25,7 +25,7 @@ import {
   type BirdCount,
   type LaptopState,
 } from '@/lib/bird-count';
-import { connectToLaptop, loadWebRTC, type BirdStream } from '@/lib/bird-stream';
+import { connectToLaptop, loadWebRTC, NEEDS_INSTALLED_APP, type BirdStream } from '@/lib/bird-stream';
 import { formatTime } from '@/lib/format';
 import { goBack } from '@/lib/nav';
 import { useSession } from '@/lib/session';
@@ -139,6 +139,7 @@ export default function CountBirdsScreen() {
   }, [leave]);
 
   if (!signedIn) return null;
+  const canStream = loadWebRTC() !== null;
 
   return (
     <Screen>
@@ -160,18 +161,18 @@ export default function CountBirdsScreen() {
         <>
           <Card>
             <AppText variant="body" color="inkSoft">
-              Start the counting program on the laptop, on the same Wi-Fi as this phone.
+              {canStream ? 'Start the counting program on the laptop, on the same Wi-Fi as this phone.' : NEEDS_INSTALLED_APP}
             </AppText>
             <View style={styles.buttons}>
               {parseLaptop(laptop) ? (
-                <Button label="Connect to laptop" icon="video" onPress={() => void connect(laptop)} loading={connecting} />
+                <Button label="Connect to laptop" icon="video" onPress={() => void connect(laptop)} loading={connecting} disabled={!canStream} />
               ) : null}
               <Button
                 variant={parseLaptop(laptop) ? 'secondary' : 'primary'}
                 label="Scan the laptop's code"
                 icon="maximize"
                 onPress={() => setFinding(true)}
-                disabled={connecting}
+                disabled={connecting || !canStream}
                 block
               />
             </View>
