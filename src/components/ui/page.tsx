@@ -1,5 +1,5 @@
 /** @jsxImportSource nativewind */
-import { useContext, useState, type ComponentProps, type ReactNode } from 'react';
+import { useContext, useState, type ComponentProps, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -13,11 +13,21 @@ import { Spacing, elevation } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
-// The parts a tab with the blue header is built from: Home and Profile share them so they can't drift apart.
+// The parts a tab with the blue header is built from: the four tabs share them so they can't drift apart.
 
 /** The shell: one scrolling column that starts with the blue header. The strip behind the phone's status bar
  *  stays blue while the page scrolls, so its white icons are always readable. */
-export function Page({ hero, children, onRefresh }: { hero: ReactNode; children?: ReactNode; onRefresh?: () => Promise<unknown> }) {
+export function Page({
+  hero,
+  children,
+  onRefresh,
+  scrollRef,
+}: {
+  hero: ReactNode;
+  children?: ReactNode;
+  onRefresh?: () => Promise<unknown>;
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+}) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useContext(TabBarSpace);
@@ -34,6 +44,7 @@ export function Page({ hero, children, onRefresh }: { hero: ReactNode; children?
       {focused ? <StatusBar style="light" /> : null}
       <View className="bg-hero" style={{ height: insets.top }} />
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={{ paddingBottom: tabSpace + Spacing.md }}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -119,11 +130,13 @@ export function HeroButton({
   icon,
   label,
   onPress,
+  disabled,
   children,
 }: {
   icon: ComponentProps<typeof Feather>['name'];
   label: string;
   onPress: () => void;
+  disabled?: boolean;
   children?: ReactNode;
 }) {
   const theme = useTheme();
@@ -133,9 +146,11 @@ export function HeroButton({
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={label}
+        disabled={disabled}
+        accessibilityState={{ disabled: !!disabled }}
         className="h-icon w-icon items-center justify-center active:opacity-70"
       >
-        <Feather name={icon} size={24} color={theme.onHero} />
+        <Feather name={icon} size={24} color={theme.onHero} style={{ opacity: disabled ? 0.4 : 1 }} />
       </Pressable>
       {children}
     </Glass>

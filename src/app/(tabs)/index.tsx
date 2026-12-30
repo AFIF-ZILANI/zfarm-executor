@@ -7,6 +7,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { SyncBanner } from '@/components/ui/sync-banner';
 import { UpdateBanner } from '@/components/ui/update-banner';
 import { FeatureGrid } from '@/components/feature-grid';
+import { TaskRow } from '@/components/task-row';
 import { Glass } from '@/components/ui/glass';
 import { Divider, HeroButton, HeroFigure, ListCard, Page, RowIcon, SectionHead } from '@/components/ui/page';
 import { Spacing } from '@/constants/theme';
@@ -421,44 +422,16 @@ export default function DashboardScreen() {
           ordered.map((task, i) => {
             const done = task.status === 'DONE';
             const overdue = groups.overdue.includes(task);
-            const last = i === ordered.length - 1;
-            const where = [task.house?.name, task.location_note].filter(Boolean).join(', ');
             return (
-              <View key={task.id}>
-                <Pressable
-                  onPress={done ? undefined : () => openTask(task)}
-                  disabled={done}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: done }}
-                  className="min-h-row flex-row items-center gap-4 px-4 py-2 active:bg-background"
-                >
-                  <Feather
-                    name={done ? 'check-circle' : overdue ? 'alert-circle' : 'circle'}
-                    size={24}
-                    color={done ? theme.success : overdue ? theme.critical : theme.muted}
-                  />
-                  <View className="flex-1">
-                    <Text className={`font-body-medium text-body ${done ? 'text-muted' : 'text-ink'}`}>{task.title}</Text>
-                    {where ? (
-                      <Text className="font-body text-caption text-muted" numberOfLines={1}>
-                        {where}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View className="items-end">
-                    <Text className={`font-body-medium text-body ${done ? 'text-muted' : 'text-ink'}`}>
-                      {formatTime(task.due_at)}
-                    </Text>
-                    {done ? <Text className="font-body-medium text-caption text-success">Done</Text> : null}
-                    {overdue ? (
-                      <Text className="font-body-medium text-caption text-error">
-                        Overdue, {dueLabel(task.due_at, now).toLowerCase()}
-                      </Text>
-                    ) : null}
-                  </View>
-                </Pressable>
-                {last ? null : <Divider />}
-              </View>
+              <TaskRow
+                key={task.id}
+                task={task}
+                state={done ? 'done' : overdue ? 'overdue' : 'open'}
+                when={formatTime(task.due_at)}
+                note={done ? 'Done' : overdue ? `Overdue, ${dueLabel(task.due_at, now).toLowerCase()}` : undefined}
+                onPress={done ? undefined : () => openTask(task)}
+                last={i === ordered.length - 1}
+              />
             );
           })
         )}
