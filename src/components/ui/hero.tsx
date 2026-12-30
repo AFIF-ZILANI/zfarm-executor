@@ -9,12 +9,12 @@ import { useTheme } from '@/hooks/use-theme';
 
 /** The band at the top of a tab: deep navy with fine field rows, seen from above, which a <Glass tone="hero">
  *  inside it frosts. No gradients. */
-export function Hero({ children }: { children: ReactNode }) {
+export function Hero({ children, compact }: { children: ReactNode; compact?: boolean }) {
   const theme = useTheme();
   const [target, setTarget] = useState<GlassTargetView | null>(null);
 
   return (
-    <View style={styles.band}>
+    <View style={[styles.band, compact && styles.compact]}>
       <BlurTargetView ref={setTarget} style={StyleSheet.absoluteFill}>
         {/* The blur only sees the target's children, not its own background. */}
         <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.hero }]} />
@@ -31,6 +31,8 @@ export function Hero({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
+  // A form's header: just the title, so it takes as little height as it can.
+  compact: { paddingBottom: Spacing.md },
   rows: { opacity: 0.16 },
   band: {
     overflow: 'hidden',

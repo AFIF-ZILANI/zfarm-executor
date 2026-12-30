@@ -11,16 +11,14 @@ import { Button } from '@/components/ui/button';
 import { CodeEntry } from '@/components/ui/code-entry';
 import { Card } from '@/components/ui/card';
 import { FormCard } from '@/components/ui/form-card';
-import { Header } from '@/components/ui/header';
+import { FormScreen } from '@/components/ui/form-screen';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
 import { Icon, IconTile } from '@/components/ui/icon';
 import { ItemPicker } from '@/components/ui/item-picker';
 import { PickerField } from '@/components/ui/picker-field';
 import { QrScanner, type ScanLabels, type ScanRow } from '@/components/ui/qr-scanner';
-import { Screen } from '@/components/ui/screen';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SubmitBar } from '@/components/ui/submit-bar';
 import { AppText } from '@/components/ui/text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -257,12 +255,20 @@ export default function StockCountScreen() {
 
   if (!started) {
     return (
-      <Screen>
-        <Header title="Count stock" leading="back" />
-        <AppText variant="caption" color="muted" style={styles.lead}>
-          Scan every coded item at one place. Anything the system expects there that you don&apos;t scan shows up as
-          missing, and you say what happened to it.
-        </AppText>
+      <FormScreen
+        title="Count stock"
+        leading="back"
+        hint="Scan every coded item at one place. Anything the system expects there that you don't scan shows up as missing, and you say what happened to it."
+        submit={{
+          label: 'Start counting',
+          disabled: !locationId || offline,
+          reason: offline ? 'Counting needs a connection.' : 'Pick where you are counting.',
+          onPress: () => {
+            setStarted(true);
+            setScanning(true);
+          },
+        }}
+      >
         <FormCard title="Where are you counting?">
           <SegmentedToggle
             options={[
@@ -295,31 +301,25 @@ export default function StockCountScreen() {
             onClear={() => setItem(null)}
           />
         </FormCard>
-        <View style={styles.cta}>
-          <Button
-            label="Start counting"
-            block
-            disabled={!locationId || offline}
-            onPress={() => {
-              setStarted(true);
-              setScanning(true);
-            }}
-          />
-          {offline ? (
-            <AppText variant="caption" color="muted" style={styles.centre}>
-              Counting needs a connection.
-            </AppText>
-          ) : null}
-        </View>
-      </Screen>
+      </FormScreen>
     );
   }
 
   return (
-    <View style={[styles.flex, { backgroundColor: theme.ground }]}>
-      <Screen bottomInset={Spacing.xl}>
-        <Header title="Count stock" leading="back" />
-
+    <View style={styles.flex}>
+      <FormScreen
+        title="Count stock"
+        leading="back"
+        submit={
+          missing.length > 0
+            ? {
+                label: selected.size > 0 ? `What happened to ${selected.size} selected?` : 'Select missing units',
+                disabled: selected.size === 0,
+                onPress: () => setActing(missing.filter((u) => selected.has(u.id))),
+              }
+            : undefined
+        }
+      >
         <Card style={styles.summary}>
           <AppText variant="eyebrow" color="muted">
             {placeName}
@@ -350,7 +350,7 @@ export default function StockCountScreen() {
           </View>
         </Card>
 
-        <Card style={styles.section}>
+        <Card>
           <AppText variant="bodyStrong">Label won&apos;t scan?</AppText>
           <AppText variant="caption" color="muted">
             Type the characters printed under the code. The last few are enough.
@@ -377,7 +377,7 @@ export default function StockCountScreen() {
           <Card
             eyebrow={`Missing · ${missing.length}`}
             rows
-            style={styles.section}
+           
             action={allSelected ? 'NONE' : 'ALL'}
             onActionPress={() => setSelected(allSelected ? new Set() : new Set(missing.map((u) => u.id)))}
           >
@@ -419,7 +419,7 @@ export default function StockCountScreen() {
             })}
           </Card>
         ) : !expected.isLoading && units.length > 0 && result.missing.length === 0 ? (
-          <Card style={styles.section}>
+          <Card>
             <AppText variant="bodyStrong">Everything is here.</AppText>
             <AppText variant="caption" color="muted">
               Every unit the system expects at {placeName} was scanned.
@@ -428,7 +428,7 @@ export default function StockCountScreen() {
         ) : null}
 
         {result.foundHere.filter((s) => !resolved.get(s.id)?.ok).length > 0 ? (
-          <Card eyebrow="Found here, recorded elsewhere" rows style={styles.section}>
+          <Card eyebrow="Found here, recorded elsewhere" rows>
             {result.foundHere
               .filter((s) => !resolved.get(s.id)?.ok)
               .map((s, i) => {
@@ -466,7 +466,7 @@ export default function StockCountScreen() {
         ) : null}
 
         {result.notes.length > 0 ? (
-          <Card eyebrow="Also scanned" rows style={styles.section}>
+          <Card eyebrow="Also scanned" rows>
             {result.notes.map((s, i) => (
               <View key={s.id} style={[styles.unit, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}>
                 <View style={styles.flex}>
@@ -483,7 +483,7 @@ export default function StockCountScreen() {
         ) : null}
 
         {fixed.length > 0 ? (
-          <Card eyebrow={`Fixed · ${fixed.length}`} rows style={styles.section}>
+          <Card eyebrow={`Fixed · ${fixed.length}`} rows>
             {fixed.map((u, i) => {
               const name = names.get(u.id) ?? codeTail(u.id);
               return (
@@ -502,15 +502,7 @@ export default function StockCountScreen() {
             })}
           </Card>
         ) : null}
-      </Screen>
-
-      {missing.length > 0 ? (
-        <SubmitBar
-          label={selected.size > 0 ? `What happened to ${selected.size} selected?` : 'Select missing units'}
-          disabled={selected.size === 0}
-          onPress={() => setActing(missing.filter((u) => selected.has(u.id)))}
-        />
-      ) : null}
+      </FormScreen>
 
       {scanning ? (
         <QrScanner
@@ -543,12 +535,8 @@ export default function StockCountScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  lead: { marginTop: Spacing.sm, marginBottom: Spacing.lg },
-  centre: { textAlign: 'center', marginTop: Spacing.sm },
-  cta: { marginTop: Spacing.lg },
-  summary: { marginTop: Spacing.md, gap: Spacing.xs },
+  summary: { gap: Spacing.xs },
   row: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  section: { marginTop: Spacing.lg },
   entry: { marginTop: Spacing.md },
   unit: {
     flexDirection: 'row',

@@ -8,6 +8,7 @@ import { FormScreen } from '@/components/ui/form-screen';
 import { EmployeePicker, usePrefillEmployee } from '@/components/ui/employee-picker';
 import { TextField } from '@/components/ui/text-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
+import { ListCard } from '@/components/ui/page';
 import { AppText } from '@/components/ui/text';
 import { Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -121,25 +122,27 @@ export default function ScoreScreen() {
           someone's pay must be able to confirm who. Tappable only when the
           employee wasn't passed in. */}
       {params.employee_id ? (
-        <View style={[styles.subject, { backgroundColor: theme.surface }]}>
-          <Avatar name={employee?.profile.name ?? ''} uri={employee?.profile.avatar?.image_url} size={48} />
-          <View style={styles.flex}>
-            <AppText variant="bodyStrong">{employee?.profile.name ?? '…'}</AppText>
-            <AppText variant="caption" color="muted">
-              {employee ? humanise(employee.role) : ''}
-            </AppText>
-          </View>
-          <View style={styles.month}>
-            <AppText variant="figure" color={criterion ? 'muted' : mtd > 0 ? 'success' : mtd < 0 ? 'critical' : 'ink'}>
-              {formatSignedPoints(mtd)}
-            </AppText>
-            {criterion ? (
-              <AppText variant="figure" color={after > 0 ? 'success' : after < 0 ? 'critical' : 'ink'}>
-                {`→ ${formatSignedPoints(after)}`}
+        <ListCard>
+          <View style={styles.subject}>
+            <Avatar name={employee?.profile.name ?? ''} uri={employee?.profile.avatar?.image_url} size={48} />
+            <View style={styles.flex}>
+              <AppText variant="bodyStrong">{employee?.profile.name ?? '…'}</AppText>
+              <AppText variant="caption" color="muted">
+                {employee ? humanise(employee.role) : ''}
               </AppText>
-            ) : null}
+            </View>
+            <View style={styles.month}>
+              <AppText variant="figure" color={criterion ? 'muted' : mtd > 0 ? 'success' : mtd < 0 ? 'critical' : 'ink'}>
+                {formatSignedPoints(mtd)}
+              </AppText>
+              {criterion ? (
+                <AppText variant="figure" color={after > 0 ? 'success' : after < 0 ? 'critical' : 'ink'}>
+                  {`→ ${formatSignedPoints(after)}`}
+                </AppText>
+              ) : null}
+            </View>
           </View>
-        </View>
+        </ListCard>
       ) : (
         <FormCard>
           <EmployeePicker value={employee} onChange={setEmployee} />
@@ -159,7 +162,7 @@ export default function ScoreScreen() {
         onChange={switchKind}
       />
 
-      <View style={[styles.list, { backgroundColor: theme.surface }]}>
+      <ListCard>
         {list.map((c, i) => {
           const on = criterion === c.value;
           const blocked = needsAdminPaperwork(c.value, c.points);
@@ -201,7 +204,7 @@ export default function ScoreScreen() {
             </View>
           );
         })}
-      </View>
+      </ListCard>
 
       <FormCard title="Why">
         <TextField
@@ -227,10 +230,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.md,
     padding: Spacing.lg,
-    borderRadius: Radius.card,
   },
   month: { alignItems: 'flex-end' },
-  list: { borderRadius: Radius.card, overflow: 'hidden' },
   row: {
     minHeight: Size.rowSingle,
     flexDirection: 'row',

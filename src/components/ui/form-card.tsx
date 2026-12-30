@@ -13,10 +13,10 @@ export function FormCard({ title, hint, children }: { title?: string; hint?: str
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, !!title && styles.titled]}>
       {title ? (
         <View style={styles.head}>
-          <AppText variant="eyebrow" color="muted">
+          <AppText variant="h2" style={styles.title}>
             {title}
           </AppText>
           {hint ? (
@@ -33,6 +33,9 @@ export function FormCard({ title, hint, children }: { title?: string; hint?: str
 
 const styles = StyleSheet.create({
   wrap: { gap: Spacing.sm },
-  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  // With the form's own gap this makes the 32 between sections.
+  titled: { marginTop: Spacing.md },
+  title: { flexShrink: 1 },
+  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: Spacing.sm },
   card: { borderRadius: Radius.card, padding: Spacing.lg, gap: Spacing.lg },
 });

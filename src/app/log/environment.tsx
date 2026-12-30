@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { FormCard } from '@/components/ui/form-card';
@@ -8,8 +7,6 @@ import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
 import { BatchResolver, useResolvedBatch } from '@/components/ui/batch-resolver';
 import { NumberField } from '@/components/ui/number-field';
 import { PillSelect } from '@/components/ui/pill-select';
-import { AppText } from '@/components/ui/text';
-import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { goBack } from '@/lib/nav';
@@ -127,13 +124,8 @@ export default function EnvironmentScreen() {
         <BatchResolver houseId={house?.id} />
       </FormCard>
 
-      <FormCard title="When">
-        <View style={styles.periodBlock}>
-          <AppText variant="eyebrow" color="muted">
-            Time of day
-          </AppText>
-          <PillSelect options={TIME_PERIODS} value={timePeriod} onChange={setTimePeriod} />
-        </View>
+      <FormCard title="Time of day">
+        <PillSelect options={TIME_PERIODS} value={timePeriod} onChange={setTimePeriod} />
       </FormCard>
 
       <FormCard title="Readings" hint={`${filled} of 5`}>
@@ -189,7 +181,3 @@ export default function EnvironmentScreen() {
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  periodBlock: { gap: Spacing.sm },
-});

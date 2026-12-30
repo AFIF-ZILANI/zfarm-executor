@@ -102,7 +102,7 @@ export function PickerField<T>({
         style={[
           styles.field,
           {
-            backgroundColor: theme.surfaceAlt,
+            backgroundColor: theme.field,
             borderColor: error ? theme.critical : theme.line,
             borderWidth: error ? 2 : 1,
             opacity: disabled ? 0.5 : 1,
@@ -131,7 +131,15 @@ export function PickerField<T>({
         </AppText>
       ) : null}
 
-      <Modal visible={open} animationType="slide" onRequestClose={close} transparent>
+      <Modal
+        visible={open}
+        animationType="slide"
+        onRequestClose={close}
+        transparent
+        // Both, so the sheet reaches the real bottom edge instead of stopping above the phone's own bar.
+        statusBarTranslucent
+        navigationBarTranslucent
+      >
         <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Dismiss" />
         <SafeAreaView
           style={[styles.sheet, { backgroundColor: theme.surface }, elevation(scheme, 'sheet')]}
@@ -151,7 +159,7 @@ export function PickerField<T>({
               autoCorrect={false}
               style={[
                 styles.search,
-                { color: theme.ink, backgroundColor: theme.surfaceAlt, borderColor: theme.line },
+                { color: theme.ink, backgroundColor: theme.field, borderColor: theme.line },
               ]}
             />
           )}

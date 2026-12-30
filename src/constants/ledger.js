@@ -20,6 +20,8 @@ const light = {
   // Labels under the plus menu's icons: softer than ink, still readable over glass.
   menuLabel: '#3D4857',
   line: '#D3DBE5',
+  // What you type or pick into: a step off the white card, lighter than the ground.
+  field: '#F5F7FA',
   success: '#1F7A48',
   warning: '#7A5000',
   warningFill: '#F6E8C8',
@@ -39,6 +41,7 @@ const dark = {
   muted: '#A3AFBF',
   menuLabel: '#C6D0DC',
   line: '#314054',
+  field: '#121B28',
   success: '#6FC293',
   warning: '#E9BE6E',
   warningFill: '#3A2E17',

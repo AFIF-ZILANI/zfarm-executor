@@ -206,7 +206,7 @@ export default function MoveStockScreen() {
         />
       </FormCard>
 
-      <FormCard title="From">{placeField('From', source, 'from')}</FormCard>
+      <FormCard>{placeField('From', source, 'from')}</FormCard>
 
       <View style={styles.arrow}>
         <View style={[styles.arrowDot, { backgroundColor: theme.surfaceAlt }]}>

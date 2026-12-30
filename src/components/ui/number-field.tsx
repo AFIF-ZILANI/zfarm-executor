@@ -76,7 +76,7 @@ export function NumberField({
           style={[
             styles.field,
             {
-              backgroundColor: theme.surfaceAlt,
+              backgroundColor: theme.field,
               borderColor,
               borderWidth: error || warn || focused ? 2 : 1,
             },
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   quick: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
   chip: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.md,
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
   },
   heroField: { minHeight: 88, justifyContent: 'center' },
-  heroInput: { ...Type.hero, textAlign: 'center', paddingVertical: Spacing.lg },
+  heroInput: { ...Type.hero, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false, paddingVertical: 0 },
   heroStepper: { width: 64, minHeight: 88 },
   stepper: {
     width: 56,

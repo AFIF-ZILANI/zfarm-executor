@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 
+import { FormCard } from '@/components/ui/form-card';
 import { FormScreen } from '@/components/ui/form-screen';
 import { BatchPicker } from '@/components/ui/batch-picker';
 import { ItemPicker } from '@/components/ui/item-picker';
@@ -135,7 +136,9 @@ export default function FeedingProgramScreen() {
         loading: submitting,
       }}
     >
-      <BatchPicker value={batch} onChange={setBatch} />
+      <FormCard>
+        <BatchPicker value={batch} onChange={setBatch} />
+      </FormCard>
 
       {batch && (
         <Card rows eyebrow="Program" style={styles.card}>
@@ -229,34 +232,31 @@ export default function FeedingProgramScreen() {
         </View>
       )}
 
-      <View style={styles.group}>
-        <AppText variant="eyebrow" color="muted">
-          Add a phase
-        </AppText>
+      <FormCard title="Add a phase">
         <PillSelect options={FEED_TYPES} value={feedType} onChange={setFeedType} />
-      </View>
 
-      <ItemPicker value={item} onChange={setItem} category="FEED" />
+        <ItemPicker value={item} onChange={setItem} category="FEED" />
 
-      <View style={styles.days}>
-        <View style={styles.flex}>
-          <NumberField
-            label="Start day"
-            value={startDay}
-            onChangeText={setStartDay}
-            allowDecimal={false}
-          />
+        <View style={styles.days}>
+          <View style={styles.flex}>
+            <NumberField
+              label="Start day"
+              value={startDay}
+              onChangeText={setStartDay}
+              allowDecimal={false}
+            />
+          </View>
+          <View style={styles.flex}>
+            <NumberField
+              label="End day"
+              value={endDay}
+              onChangeText={setEndDay}
+              allowDecimal={false}
+              helper="Blank = open-ended"
+            />
+          </View>
         </View>
-        <View style={styles.flex}>
-          <NumberField
-            label="End day"
-            value={endDay}
-            onChangeText={setEndDay}
-            allowDecimal={false}
-            helper="Blank = open-ended"
-          />
-        </View>
-      </View>
+      </FormCard>
     </FormScreen>
   );
 }
@@ -264,7 +264,6 @@ export default function FeedingProgramScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   card: { marginTop: Spacing.xs },
-  group: { gap: Spacing.sm },
   timelineWrap: { gap: Spacing.xs, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.md },
   axis: { flexDirection: 'row', justifyContent: 'space-between' },
   timeline: {

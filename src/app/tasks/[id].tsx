@@ -2,7 +2,6 @@
 import { useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@expo/vector-icons/Feather';
 
 import { InfoRow } from '@/components/profile-parts';
@@ -10,7 +9,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Glass } from '@/components/ui/glass';
 import { HeroButton, HeroFigure, ListCard, Page, SectionHead } from '@/components/ui/page';
 import { TextField } from '@/components/ui/text-field';
-import { SubmitBar } from '@/components/ui/submit-bar';
+import { WithSubmitBar } from '@/components/ui/submit-bar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -35,7 +34,6 @@ import { goBack } from '@/lib/nav';
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const { employee } = useSession();
   const submit = useQueuedSubmit();
 
@@ -160,7 +158,19 @@ export default function TaskDetailScreen() {
   );
 
   return (
-    <View className="flex-1 bg-background">
+    // No bar once done or cancelled: the screen becomes read-only.
+    <WithSubmitBar
+      bar={
+        isOpen
+          ? {
+              label: formRoute ? 'Open form' : 'Mark done',
+              onPress: formRoute ? openForm : markDone,
+              loading: submitting,
+              secondary: isManager ? { label: 'Cancel task', onPress: confirmCancel } : undefined,
+            }
+          : undefined
+      }
+    >
       <Page hero={hero}>
         {task.description ? (
           <>
@@ -201,22 +211,8 @@ export default function TaskDetailScreen() {
             </ListCard>
           </>
         ) : null}
-
-        {/* The submit bar clears the phone's own gesture bar; without it the page has to. */}
-        {isOpen ? null : <View style={{ height: insets.bottom }} />}
       </Page>
-
-      {/* No submit bar once done or cancelled — the screen becomes read-only. This is the one screen whose bottom chrome
-          depends on data. */}
-      {isOpen && (
-        <SubmitBar
-          label={formRoute ? 'Open form' : 'Mark done'}
-          onPress={formRoute ? openForm : markDone}
-          loading={submitting}
-          secondary={isManager ? { label: 'Cancel task', onPress: confirmCancel } : undefined}
-        />
-      )}
-    </View>
+    </WithSubmitBar>
   );
 }
 

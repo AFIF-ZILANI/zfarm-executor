@@ -61,15 +61,8 @@ export function BatchResolver({ houseId }: { houseId: string | undefined }) {
   const theme = useTheme();
   const { balance, isLoading, failed, retry } = useResolvedBatch(houseId);
 
-  if (!houseId) {
-    return (
-      <View style={[styles.block, { backgroundColor: theme.surfaceAlt }]}>
-        <AppText variant="caption" color="muted">
-          Pick a house to see its flock.
-        </AppText>
-      </View>
-    );
-  }
+  // Nothing to check yet; the Save bar already says to pick a house.
+  if (!houseId) return null;
 
   if (isLoading) {
     return (
@@ -118,7 +111,7 @@ export function BatchResolver({ houseId }: { houseId: string | undefined }) {
 
   // Quiet on purpose: this is a check ("am I on the right flock?"), not a result.
   return (
-    <View style={[styles.block, styles.row, { backgroundColor: theme.surfaceAlt }]}>
+    <View style={[styles.block, styles.row, { backgroundColor: theme.primarySoft }]}>
       <View style={styles.flex}>
         <AppText variant="label">{formatBatchCode(batch?.batch_code, balance.batch_id)}</AppText>
         {batch ? (

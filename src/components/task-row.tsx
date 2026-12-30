@@ -17,7 +17,7 @@ export function TaskRow({
   onPress,
   last,
 }: {
-  task: TaskAssignment;
+  task: Pick<TaskAssignment, 'title' | 'location_note'> & { house: { name: string } | null };
   state: keyof typeof NOTE;
   when: string;
   /** Under the time, in the state's colour. */

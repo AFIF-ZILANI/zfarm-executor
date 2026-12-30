@@ -60,7 +60,7 @@ export function TextField({
             styles.input,
             {
               color: theme.ink,
-              backgroundColor: theme.surfaceAlt,
+              backgroundColor: theme.field,
               borderColor,
               borderWidth: error || focused ? 2 : 1,
               minHeight: multiline ? 88 : Size.input,
