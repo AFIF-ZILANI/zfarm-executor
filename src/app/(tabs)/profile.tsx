@@ -63,7 +63,7 @@ function ContactRow({
       >
         <RowIcon icon={icon} />
         <View className="flex-1">
-          <Text className={`text-body ${shown ? 'font-body-semibold text-ink' : 'font-body text-muted'}`}>
+          <Text className={`font-body text-body ${shown ? 'text-ink' : 'text-muted'}`}>
             {shown ?? 'Not on file'}
           </Text>
           <Text className="font-body text-caption text-muted">{label}</Text>
@@ -86,7 +86,7 @@ function Details({ rows }: { rows: [label: string, value: string | null | undefi
       ))}
       {missing.length ? (
         <View className="p-4">
-          <Text className="font-body-semibold text-caption text-ink">Not on file yet</Text>
+          <Text className="font-body-medium text-caption text-ink">Not on file yet</Text>
           <Text className="font-body text-caption text-muted">{missing.join(', ')}</Text>
         </View>
       ) : null}
@@ -211,7 +211,7 @@ export default function ProfileScreen() {
           <View className="flex-row items-center gap-4 p-4">
             <RowIcon icon="alert-circle" tone="warning" />
             <View className="flex-1">
-              <Text className="font-body-semibold text-body text-ink">No one on file</Text>
+              <Text className="font-body-medium text-body text-ink">No one on file</Text>
               <Text className="font-body text-caption text-muted">Ask your manager to add someone to call.</Text>
             </View>
           </View>

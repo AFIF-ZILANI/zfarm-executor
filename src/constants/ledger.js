@@ -15,7 +15,7 @@ const light = {
   onPrimary: '#FFFFFF',
   background: '#E4EAF1',
   surface: '#FFFFFF',
-  ink: '#141C28',
+  ink: '#26313F',
   muted: '#515D6D',
   // Labels under the plus menu's icons: softer than ink, still readable over glass.
   menuLabel: '#3D4857',
@@ -35,7 +35,7 @@ const dark = {
   onPrimary: '#0F1B2D',
   background: '#0C131D',
   surface: '#1A2534',
-  ink: '#E9EEF5',
+  ink: '#DCE3EC',
   muted: '#A3AFBF',
   menuLabel: '#C6D0DC',
   line: '#314054',

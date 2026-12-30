@@ -106,29 +106,31 @@ type TypeRole = {
 /**
  * The whole type scale: five sizes, 40 / 24 / 17 / 14 / 12. Figures and words are Hind Siliguri, titles are Tiro
  * Bangla. The largest thing on a screen is its main number (`hero`). Don't add sizes outside this set.
+ *
+ * Weight: semibold for main numbers only, medium for names and actions, regular for everything else.
  */
 export const Type = {
   // Figures
-  hero: { fontFamily: FontFamily.sansBold, fontSize: 40, lineHeight: 48 },
-  stat: { fontFamily: FontFamily.sansBold, fontSize: 24, lineHeight: 32 },
-  figure: { fontFamily: FontFamily.sansBold, fontSize: 24, lineHeight: 32 },
-  data: { fontFamily: FontFamily.sansSemiBold, fontSize: 14, lineHeight: 20 },
+  hero: { fontFamily: FontFamily.sansSemiBold, fontSize: 40, lineHeight: 48 },
+  stat: { fontFamily: FontFamily.sansSemiBold, fontSize: 24, lineHeight: 32 },
+  figure: { fontFamily: FontFamily.sansSemiBold, fontSize: 24, lineHeight: 32 },
+  data: { fontFamily: FontFamily.sansMedium, fontSize: 14, lineHeight: 20 },
 
   // Titles
   h1: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 32 },
   h2: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 32 },
 
   // Words
-  bodyStrong: { fontFamily: FontFamily.sansSemiBold, fontSize: 17, lineHeight: 24 },
+  bodyStrong: { fontFamily: FontFamily.sansMedium, fontSize: 17, lineHeight: 24 },
   body: { fontFamily: FontFamily.sans, fontSize: 17, lineHeight: 24 },
   label: { fontFamily: FontFamily.sansMedium, fontSize: 14, lineHeight: 20 },
   caption: { fontFamily: FontFamily.sans, fontSize: 14, lineHeight: 20 },
-  eyebrow: { fontFamily: FontFamily.sansSemiBold, fontSize: 14, lineHeight: 20 },
+  eyebrow: { fontFamily: FontFamily.sansMedium, fontSize: 14, lineHeight: 20 },
   /** Tab labels and count badges only. */
   tab: { fontFamily: FontFamily.sansMedium, fontSize: 12, lineHeight: 16 },
 
   /** @deprecated v1 name. Use `hero`. */
-  reading: { fontFamily: FontFamily.sansBold, fontSize: 40, lineHeight: 48 },
+  reading: { fontFamily: FontFamily.sansSemiBold, fontSize: 40, lineHeight: 48 },
   /** @deprecated v1 name. Use `h2`. */
   title: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 32 },
 } satisfies Record<string, TypeRole>;

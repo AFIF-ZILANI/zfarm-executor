@@ -69,9 +69,9 @@ function AlertStrip({ count, levels }: { count: number; levels: Record<'CRITICAL
         >
           <RowIcon icon="alert-triangle" tone={critical ? 'critical' : 'warning'} />
           <View className="flex-1">
-            <Text className="font-body-semibold text-body text-ink">{title}</Text>
+            <Text className="font-body-medium text-body text-ink">{title}</Text>
             <Text className="font-body text-caption text-muted" numberOfLines={1}>
-              {critical ? <Text className="font-body-semibold text-error">{levels.CRITICAL} critical</Text> : null}
+              {critical ? <Text className="font-body-medium text-error">{levels.CRITICAL} critical</Text> : null}
               {critical && rest ? ', ' : null}
               {rest}
             </Text>
@@ -116,7 +116,7 @@ function TeamRow({ stat, last }: { stat: MemberStat; last: boolean }) {
         <View className="flex-1 gap-2">
           <View className="flex-row items-center gap-2">
             <View className="flex-1">
-              <Text className="font-body-semibold text-body text-ink" numberOfLines={1}>
+              <Text className="font-body-medium text-body text-ink" numberOfLines={1}>
                 {member.profile.name}
               </Text>
               <Text className="font-body text-caption text-muted" numberOfLines={1}>
@@ -124,7 +124,7 @@ function TeamRow({ stat, last }: { stat: MemberStat; last: boolean }) {
               </Text>
             </View>
             <Text
-              className={`overflow-hidden rounded-full font-body-semibold text-tab ${stat.total ? 'px-2 py-1' : ''} ${STATUS_TAG[status.tone]}`}
+              className={`overflow-hidden rounded-full font-body-medium text-tab ${stat.total ? 'px-2 py-1' : ''} ${STATUS_TAG[status.tone]}`}
             >
               {status.text}
             </Text>
@@ -162,7 +162,7 @@ function HouseRow({ balance, last }: { balance: BatchHouseBalance; last: boolean
           {progress ? (
             <>
               <Text className="font-body text-tab text-primary">Day</Text>
-              <Text className="font-body-bold text-body text-primary">{day}</Text>
+              <Text className="font-body-semibold text-body text-primary">{day}</Text>
             </>
           ) : (
             <Feather name="home" size={24} color={theme.primary} />
@@ -170,10 +170,10 @@ function HouseRow({ balance, last }: { balance: BatchHouseBalance; last: boolean
         </View>
         <View className="flex-1 gap-2">
           <View className="flex-row items-baseline gap-2">
-            <Text className="flex-1 font-body-semibold text-body text-ink" numberOfLines={1}>
+            <Text className="flex-1 font-body-medium text-body text-ink" numberOfLines={1}>
               {house?.name ?? 'House'}
             </Text>
-            <Text className="font-body-bold text-body text-ink">
+            <Text className="font-body-semibold text-body text-ink">
               {balance.quantity.toLocaleString()} <Text className="font-body text-caption text-muted">birds</Text>
             </Text>
           </View>
@@ -257,14 +257,14 @@ export default function DashboardScreen() {
       <Page hero={<Text className="font-heading text-title text-onHero">ZeroD Farms</Text>}>
         <View className="mt-8 items-center gap-2 rounded bg-surface p-6">
           <Feather name="user" size={28} color={theme.muted} />
-          <Text className="font-body-semibold text-body text-ink">{"Couldn't load your profile."}</Text>
+          <Text className="font-body-medium text-body text-ink">{"Couldn't load your profile."}</Text>
           <Text className="font-body text-caption text-muted">Check your connection and try again.</Text>
           <Pressable
             onPress={() => void refresh().catch(() => undefined)}
             accessibilityRole="button"
             className="mt-2 min-h-tap items-center justify-center self-stretch rounded-control bg-primary active:opacity-80"
           >
-            <Text className="font-body-semibold text-body text-onPrimary">Try again</Text>
+            <Text className="font-body-medium text-body text-onPrimary">Try again</Text>
           </Pressable>
         </View>
       </Page>
@@ -333,7 +333,7 @@ export default function DashboardScreen() {
               }`}
             >
               <Text
-                className={`font-body-bold text-tab ${alertSummary.critical && newAlerts > 0 ? 'text-surface' : 'text-warning'}`}
+                className={`font-body-semibold text-tab ${alertSummary.critical && newAlerts > 0 ? 'text-surface' : 'text-warning'}`}
               >
                 {badge > 9 ? '9+' : badge}
               </Text>
@@ -352,11 +352,11 @@ export default function DashboardScreen() {
           }`}
           className="p-4 active:opacity-70"
         >
-          <Text className="font-body-bold text-hero text-onHero">{figure(String(pendingCount), !tasksUnknown)}</Text>
+          <Text className="font-body-semibold text-hero text-onHero">{figure(String(pendingCount), !tasksUnknown)}</Text>
           <View className="flex-row items-baseline justify-between gap-2">
             <Text className="font-body text-caption text-onHero">
               Tasks left
-              {groups.overdue.length ? <Text className="font-body-bold">{`, ${groups.overdue.length} overdue`}</Text> : null}
+              {groups.overdue.length ? <Text className="font-body-semibold">{`, ${groups.overdue.length} overdue`}</Text> : null}
             </Text>
             {total ? <Text className="font-body text-caption text-onHero">{`${doneCount} of ${total} done`}</Text> : null}
           </View>
@@ -396,14 +396,14 @@ export default function DashboardScreen() {
         {tasksFailed ? (
           <View className="items-center gap-1 px-4 py-8">
             <Feather name="wifi-off" size={28} color={theme.muted} />
-            <Text className="mt-2 font-body-semibold text-body text-ink">{"Couldn't load today's tasks."}</Text>
+            <Text className="mt-2 font-body-medium text-body text-ink">{"Couldn't load today's tasks."}</Text>
             <Pressable
               onPress={() => void tasksQ.refetch()}
               accessibilityRole="button"
               hitSlop={8}
               className="mt-2 min-h-tap justify-center px-4"
             >
-              <Text className="font-body-semibold text-caption text-primary">Try again</Text>
+              <Text className="font-body-medium text-caption text-primary">Try again</Text>
             </Pressable>
           </View>
         ) : tasksUnknown ? (
@@ -414,7 +414,7 @@ export default function DashboardScreen() {
         ) : ordered.length === 0 ? (
           <View className="items-center gap-1 px-4 py-8">
             <Feather name="check-circle" size={28} color={theme.success} />
-            <Text className="mt-2 font-body-semibold text-body text-ink">Nothing assigned today.</Text>
+            <Text className="mt-2 font-body-medium text-body text-ink">Nothing assigned today.</Text>
             <Text className="font-body text-caption text-muted">Use the + button below to log anything.</Text>
           </View>
         ) : (
@@ -438,7 +438,7 @@ export default function DashboardScreen() {
                     color={done ? theme.success : overdue ? theme.critical : theme.muted}
                   />
                   <View className="flex-1">
-                    <Text className={`font-body-semibold text-body ${done ? 'text-muted' : 'text-ink'}`}>{task.title}</Text>
+                    <Text className={`font-body-medium text-body ${done ? 'text-muted' : 'text-ink'}`}>{task.title}</Text>
                     {where ? (
                       <Text className="font-body text-caption text-muted" numberOfLines={1}>
                         {where}
@@ -446,12 +446,12 @@ export default function DashboardScreen() {
                     ) : null}
                   </View>
                   <View className="items-end">
-                    <Text className={`font-body-semibold text-body ${done ? 'text-muted' : 'text-ink'}`}>
+                    <Text className={`font-body-medium text-body ${done ? 'text-muted' : 'text-ink'}`}>
                       {formatTime(task.due_at)}
                     </Text>
-                    {done ? <Text className="font-body-semibold text-caption text-success">Done</Text> : null}
+                    {done ? <Text className="font-body-medium text-caption text-success">Done</Text> : null}
                     {overdue ? (
-                      <Text className="font-body-semibold text-caption text-error">
+                      <Text className="font-body-medium text-caption text-error">
                         Overdue, {dueLabel(task.due_at, now).toLowerCase()}
                       </Text>
                     ) : null}
@@ -468,7 +468,7 @@ export default function DashboardScreen() {
             accessibilityRole="button"
             className="min-h-tap items-center justify-center border-t border-line active:bg-background"
           >
-            <Text className="font-body-semibold text-caption text-primary">See all {total} tasks</Text>
+            <Text className="font-body-medium text-caption text-primary">See all {total} tasks</Text>
           </Pressable>
         )}
       </ListCard>
@@ -490,7 +490,7 @@ export default function DashboardScreen() {
         ) : activeBalances.length === 0 ? (
           <View className="items-center gap-2 px-4 py-8">
             <Feather name="home" size={28} color={theme.muted} />
-            <Text className="font-body-semibold text-body text-ink">No running batches.</Text>
+            <Text className="font-body-medium text-body text-ink">No running batches.</Text>
           </View>
         ) : (
           activeBalances
@@ -519,7 +519,7 @@ export default function DashboardScreen() {
                 accessibilityRole="button"
                 className="min-h-tap items-center justify-center border-t border-line active:bg-background"
               >
-                <Text className="font-body-semibold text-caption text-primary">See all {teamSummary.members.length} people</Text>
+                <Text className="font-body-medium text-caption text-primary">See all {teamSummary.members.length} people</Text>
               </Pressable>
             )}
           </ListCard>

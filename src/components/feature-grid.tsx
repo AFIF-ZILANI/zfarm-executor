@@ -133,7 +133,7 @@ export function FeatureGrid({ isManager }: { isManager: boolean }) {
             hitSlop={16}
             className="flex-row items-center gap-1"
           >
-            <Text className="font-body-semibold text-caption text-primary">{open ? 'Less' : 'See all'}</Text>
+            <Text className="font-body-medium text-caption text-primary">{open ? 'Less' : 'See all'}</Text>
             <Animated.View style={chevron}>
               <Ionicons name="chevron-down" size={16} color={theme.primary} />
             </Animated.View>

@@ -89,7 +89,7 @@ export function SectionHead({
       </View>
       {action ? (
         <Pressable onPress={onAction} accessibilityRole="button" accessibilityLabel={action} hitSlop={16}>
-          <Text className="font-body-semibold text-caption text-primary">{action}</Text>
+          <Text className="font-body-medium text-caption text-primary">{action}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -106,7 +106,7 @@ export function HeroFigure({ value, label, onPress }: { value: string; label: st
       accessibilityLabel={`${label}, ${value}`}
       className="flex-1 p-4 active:opacity-70"
     >
-      <Text className="font-body-bold text-figure text-onHero" numberOfLines={1} adjustsFontSizeToFit>
+      <Text className="font-body-semibold text-figure text-onHero" numberOfLines={1} adjustsFontSizeToFit>
         {value}
       </Text>
       <Text className="font-body text-caption text-onHero">{label}</Text>
