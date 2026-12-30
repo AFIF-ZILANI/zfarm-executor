@@ -15,7 +15,7 @@ export function Avatar({ name, uri, size = 40 }: { name: string; uri?: string | 
   // leaves them showing instead of a blank circle.
   return (
     <View style={[styles.fallback, box, { backgroundColor: theme.primarySoft }]}>
-      <AppText variant="data" color="primary">
+      <AppText variant={size > 56 ? 'stat' : 'data'} color="primary">
         {initials(name)}
       </AppText>
       {uri ? (

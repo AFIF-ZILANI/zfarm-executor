@@ -1,19 +1,15 @@
 /** @jsxImportSource nativewind */
-import { useContext, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { StatusBar } from 'expo-status-bar';
-import { router, useIsFocused, type Href } from 'expo-router';
+import { useMemo } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { router, type Href } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 
 import { SyncBanner } from '@/components/ui/sync-banner';
 import { UpdateBanner } from '@/components/ui/update-banner';
 import { FeatureGrid } from '@/components/feature-grid';
 import { Glass } from '@/components/ui/glass';
-import { Hero } from '@/components/ui/hero';
-import { TabBarSpace } from '@/components/ui/screen';
-import { Spacing, elevation } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Divider, HeroButton, HeroFigure, ListCard, Page, RowIcon, SectionHead } from '@/components/ui/page';
+import { Spacing } from '@/constants/theme';
 import { Avatar } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTheme } from '@/hooks/use-theme';
@@ -50,104 +46,6 @@ function greeting(now = new Date()): string {
 /** 9,812 stays whole; 12,400 becomes 12.4k so three figures fit one row. */
 const compactCount = (n: number) => (n >= 10_000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : n.toLocaleString());
 
-/** The shell: one scrolling column that starts with the blue header. The strip behind the phone's status bar
- *  stays blue while the page scrolls, so its white icons are always readable. */
-function Page({ hero, children, onRefresh }: { hero: ReactNode; children?: ReactNode; onRefresh?: () => Promise<unknown> }) {
-  const theme = useTheme();
-  const insets = useSafeAreaInsets();
-  const tabSpace = useContext(TabBarSpace);
-  const focused = useIsFocused();
-  const [refreshing, setRefreshing] = useState(false);
-  const pull = async () => {
-    setRefreshing(true);
-    // Offline a refetch can hang on the network for a long time: never hold the spinner past a few seconds.
-    await Promise.race([onRefresh?.().catch(() => undefined), new Promise((ok) => setTimeout(ok, 8000))]);
-    setRefreshing(false);
-  };
-  return (
-    <View className="flex-1 bg-background">
-      {focused ? <StatusBar style="light" /> : null}
-      <View className="bg-hero" style={{ height: insets.top }} />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: tabSpace + Spacing.md }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          onRefresh ? (
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void pull()}
-              tintColor={theme.primary}
-              colors={[theme.hero]}
-            />
-          ) : undefined
-        }
-      >
-        <Hero>{hero}</Hero>
-        <View className="px-4">{children}</View>
-      </ScrollView>
-    </View>
-  );
-}
-
-/** A solid card for a list. The shadow sits on an outer view because the inner one clips its rows to the corners. */
-function ListCard({ children }: { children: ReactNode }) {
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
-  return (
-    <View className="rounded bg-surface" style={elevation(scheme, 'card')}>
-      <View className="overflow-hidden rounded">{children}</View>
-    </View>
-  );
-}
-
-/** The line between two rows, inset to the text. */
-function Divider() {
-  return <View className="mx-4 h-px bg-line" />;
-}
-
-/** A section's heading in the serif, with its one action on the right. */
-function SectionHead({
-  title,
-  note,
-  action,
-  onAction,
-}: {
-  title: string;
-  note?: string;
-  action?: string;
-  onAction?: () => void;
-}) {
-  return (
-    <View className="mb-2 mt-8 flex-row items-end justify-between">
-      <View className="flex-row items-baseline gap-2">
-        <Text className="font-heading text-title text-ink">{title}</Text>
-        {note ? <Text className="font-body text-caption text-muted">{note}</Text> : null}
-      </View>
-      {action ? (
-        <Pressable onPress={onAction} accessibilityRole="button" accessibilityLabel={action} hitSlop={16}>
-          <Text className="font-body-semibold text-caption text-primary">{action}</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
-/** Birds or Points: a second-level figure on the glass card. */
-function HeroFigure({ value, label, onPress }: { value: string; label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${value}`}
-      className="flex-1 p-4 active:opacity-70"
-    >
-      <Text className="font-body-bold text-figure text-onHero" numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </Text>
-      <Text className="font-body text-caption text-onHero">{label}</Text>
-    </Pressable>
-  );
-}
-
 /** What needs a look, by urgency. A white card like the rest: only the icon and the critical count carry colour. */
 function AlertStrip({ count, levels }: { count: number; levels: Record<'CRITICAL' | 'WARNING' | 'INFO', number> }) {
   const theme = useTheme();
@@ -169,12 +67,7 @@ function AlertStrip({ count, levels }: { count: number; levels: Record<'CRITICAL
           accessibilityLabel={[title, critical ? `${levels.CRITICAL} critical` : null, rest].filter(Boolean).join(', ')}
           className="flex-row items-center gap-4 p-4 active:bg-background"
         >
-          <View
-            className={`items-center justify-center rounded-control ${critical ? 'bg-errorFill' : 'bg-warningFill'}`}
-            style={{ width: 48, height: 48 }}
-          >
-            <Feather name="alert-triangle" size={24} color={critical ? theme.critical : theme.warning} />
-          </View>
+          <RowIcon icon="alert-triangle" tone={critical ? 'critical' : 'warning'} />
           <View className="flex-1">
             <Text className="font-body-semibold text-body text-ink">{title}</Text>
             <Text className="font-body text-caption text-muted" numberOfLines={1}>
@@ -427,15 +320,11 @@ export default function DashboardScreen() {
             {employee.profile.name}
           </Text>
         </View>
-        <Glass tone="hero">
-          <Pressable
-            onPress={() => router.push('/notifications' as Href)}
-            accessibilityRole="button"
-            accessibilityLabel={badge ? `Inbox, ${badge} new` : 'Inbox'}
-            className="h-icon w-icon items-center justify-center active:opacity-70"
-          >
-            <Feather name="bell" size={24} color={theme.onHero} />
-          </Pressable>
+        <HeroButton
+          icon="bell"
+          label={badge ? `Inbox, ${badge} new` : 'Inbox'}
+          onPress={() => router.push('/notifications' as Href)}
+        >
           {badge > 0 ? (
             <View
               pointerEvents="none"
@@ -450,7 +339,7 @@ export default function DashboardScreen() {
               </Text>
             </View>
           ) : null}
-        </Glass>
+        </HeroButton>
       </View>
 
       {/* The day at a glance. Tasks left leads; birds and points come second. */}

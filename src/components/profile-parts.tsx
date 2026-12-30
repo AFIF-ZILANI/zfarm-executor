@@ -189,5 +189,5 @@ const styles = StyleSheet.create({
   },
   rowLabel: { width: 96 },
   rowValue: { flex: 1 },
-  rule: { height: 1, marginLeft: Spacing.lg },
+  rule: { height: 1, marginHorizontal: Spacing.lg },
 });
