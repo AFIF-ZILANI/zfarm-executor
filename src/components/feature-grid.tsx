@@ -15,6 +15,8 @@ import Animated, {
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { elevation } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
 type Feature = {
@@ -43,6 +45,7 @@ function featuresFor(isManager: boolean): Feature[] {
 }
 
 function Tile({ feature }: { feature: Feature }) {
+  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const theme = useTheme();
   const scale = useSharedValue(1);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
@@ -60,10 +63,10 @@ function Tile({ feature }: { feature: Feature }) {
       style={styles.cell}
     >
       <Animated.View style={[styles.tile, style]}>
-        <View className="items-center justify-center rounded border border-line bg-surface" style={styles.icon}>
+        <View className="items-center justify-center rounded bg-surface" style={[styles.icon, elevation(scheme, 'card')]}>
           <Ionicons name={feature.icon} size={28} color={theme.primary} />
         </View>
-        <Text className="font-body-medium text-label text-ink" numberOfLines={1}>
+        <Text className="font-body-medium text-caption text-ink" numberOfLines={1}>
           {feature.label}
         </Text>
       </Animated.View>
@@ -116,7 +119,7 @@ export function FeatureGrid({ isManager }: { isManager: boolean }) {
             hitSlop={16}
             className="flex-row items-center gap-1"
           >
-            <Text className="font-body-semibold text-label text-primary">{open ? 'Less' : 'See all'}</Text>
+            <Text className="font-body-semibold text-caption text-primary">{open ? 'Less' : 'See all'}</Text>
             <Animated.View style={chevron}>
               <Ionicons name="chevron-down" size={16} color={theme.primary} />
             </Animated.View>
@@ -142,7 +145,7 @@ export function FeatureGrid({ isManager }: { isManager: boolean }) {
 
 // Kept as style objects: these sit on Reanimated views or carry sizes outside the spacing scale.
 const styles = StyleSheet.create({
-  section: { marginTop: 24 },
+  section: { marginTop: 32 },
   row: { flexDirection: 'row', gap: 8 },
   cell: { flex: 1, alignItems: 'center' },
   tile: { alignItems: 'center', gap: 8, paddingVertical: 8 },

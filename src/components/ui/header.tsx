@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 
 import { AppText } from '@/components/ui/text';
 import { Icon, type IconName } from '@/components/ui/icon';
-import { Size, Spacing } from '@/constants/theme';
+import { Radius, Size, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -112,11 +112,11 @@ const styles = StyleSheet.create({
     minWidth: 18,
     height: 18,
     paddingHorizontal: 4,
-    borderRadius: 9,
+    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontSize: 11, lineHeight: 14, fontWeight: '700' },
+  badgeText: { fontSize: 12, lineHeight: 16, fontWeight: '700' },
   iconButton: {
     width: Size.iconButton,
     height: Size.iconButton,

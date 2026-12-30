@@ -101,7 +101,7 @@ export default function PerformanceScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
       }
     >
-      <Header title="My performance" />
+      <Header title="My points" />
 
       {/* Month stepper. Forward is disabled at the current month — there is no future payroll to look at. */}
       <View style={styles.monthRow}>

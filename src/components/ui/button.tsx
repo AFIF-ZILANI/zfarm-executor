@@ -88,7 +88,7 @@ export function Button({
         ) : icon ? (
           <Icon name={icon} size={20} color={labelColor} />
         ) : null}
-        <AppText variant="label" color={labelColor}>
+        <AppText variant="bodyStrong" color={labelColor}>
           {label}
         </AppText>
       </View>
