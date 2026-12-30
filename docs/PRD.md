@@ -341,7 +341,7 @@ history survives, not so the field app lists retired buildings.
 **Purpose.** Everything about the house you're standing in, and every action you
 might take in it.
 
-**Layout.** Header: name, type, capacity. Current batch — code, breed, phase,
+**Layout.** Header: name, type, capacity. Current batch — code, breed,
 day-of-cycle with `<DayCycleBar>`, live count as the hero `<Reading>`. Then
 RECENT ACTIVITY in the gutter: last mortality, environment reading, weight
 sample and feed draw, each with a relative timestamp ("2h ago"). Then this

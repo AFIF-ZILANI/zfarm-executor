@@ -53,7 +53,6 @@ export type Batch = {
   id: string;
   batch_code: string;
   breed: string;
-  phase: 'BROODER' | 'GROWER';
   status: 'RUNNING' | 'CLOSED' | 'SOLD';
   starting_date: string;
   expected_selling_date: string;
