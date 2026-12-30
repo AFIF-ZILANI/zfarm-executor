@@ -52,8 +52,6 @@ function roles(p: typeof ledger.light) {
 
     // The blue header and its glass
     hero: p.hero,
-    heroBlue: p.heroBlue,
-    heroTeal: p.heroTeal,
     onHero: p.onHero,
 
     // Tint surfaces — card fills only

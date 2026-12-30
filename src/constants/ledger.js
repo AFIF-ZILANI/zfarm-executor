@@ -25,10 +25,8 @@ const light = {
   warningFill: '#F6E8C8',
   error: '#B3261E',
   errorFill: '#F7DEDB',
-  // The blue band at the top of a tab and the two flat shapes its glass card blurs.
-  hero: '#1B3F6B',
-  heroBlue: '#2F6299',
-  heroTeal: '#1F6B73',
+  // Behind the field rows: the header band.
+  hero: '#132D4F',
   onHero: '#FFFFFF',
 };
 
@@ -46,9 +44,7 @@ const dark = {
   warningFill: '#3A2E17',
   error: '#F2877D',
   errorFill: '#43211F',
-  hero: '#16304F',
-  heroBlue: '#264F7D',
-  heroTeal: '#1A565D',
+  hero: '#12263F',
   onHero: '#FFFFFF',
 };
 

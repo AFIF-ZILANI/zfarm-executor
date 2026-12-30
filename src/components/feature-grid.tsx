@@ -15,7 +15,7 @@ import Animated, {
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { elevation } from '@/constants/theme';
+import { Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -44,9 +44,23 @@ function featuresFor(isManager: boolean): Feature[] {
   return list;
 }
 
+/** A pane of glass on the plain page: see-through, lit along its top edge. Nothing sits behind it to blur. */
+const PANE = {
+  light: {
+    backgroundColor: 'rgba(255,255,255,0.55)',
+    borderColor: 'rgba(255,255,255,0.95)',
+    boxShadow: 'inset 0px 1px 2px rgba(255,255,255,1), 0px 8px 20px rgba(19,45,79,0.14)',
+  },
+  dark: {
+    backgroundColor: 'rgba(169,198,236,0.10)',
+    borderColor: 'rgba(196,220,250,0.20)',
+    boxShadow: 'inset 0px 1px 2px rgba(196,220,250,0.18)',
+  },
+} as const;
+
 function Tile({ feature }: { feature: Feature }) {
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const theme = useTheme();
+  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const scale = useSharedValue(1);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
@@ -63,7 +77,7 @@ function Tile({ feature }: { feature: Feature }) {
       style={styles.cell}
     >
       <Animated.View style={[styles.tile, style]}>
-        <View className="items-center justify-center rounded bg-surface" style={[styles.icon, elevation(scheme, 'card')]}>
+        <View style={[styles.icon, PANE[scheme]]}>
           <Ionicons name={feature.icon} size={28} color={theme.primary} />
         </View>
         <Text className="font-body-medium text-caption text-ink" numberOfLines={1}>
@@ -149,5 +163,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
   cell: { flex: 1, alignItems: 'center' },
   tile: { alignItems: 'center', gap: 8, paddingVertical: 8 },
-  icon: { width: 64, height: 64 },
+  icon: { width: 64, height: 64, borderRadius: Radius.card, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });
