@@ -60,7 +60,7 @@ export function HouseHero({ house, balance }: { house: House; balance: BatchHous
               <View style={styles.row}>
                 <AppText variant="data">{formatBatchCode(batch.batch_code, balance.batch_id)}</AppText>
                 <AppText variant="caption" color="muted">
-                  {humanise(batch.breed)} · {humanise(batch.phase)}
+                  {humanise(batch.breed)}
                 </AppText>
               </View>
               {progress ? (

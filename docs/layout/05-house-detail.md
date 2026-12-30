@@ -78,7 +78,7 @@ actions are in the body where they're reachable.
 | Eyebrow | "LIVE BIRDS", centred, `muted` |
 | Staleness | `caption` `muted`, centred, only when cached — "as of 08:15" |
 | Divider | 1px `line`, `↕16` above and below |
-| Batch line | `B-24 · Cobb 500 · Grower` — code in `data` mono `ink`, breed and phase in `caption` `muted` |
+| Batch line | `B-24 · Cobb 500` — code in `data` mono `ink`, breed in `caption` `muted` |
 | Cycle line | `<DayCycleBar>` left, "14 days left" `caption` `muted` right. Days-left goes `warning` at ≤ 3 and reads "Cycle ends today" at 0. |
 
 **Capacity is context, not a gauge.** Don't render a fill bar of
@@ -156,7 +156,7 @@ and a tile that opens a form which can't submit is worse than no tile.
 | Endpoint | Feeds |
 | --- | --- |
 | `GET /houses/:id` | Name, type, capacity |
-| `GET /batch-house-balances?house_id` | Hero count, batch code, breed, phase, `starting_date` |
+| `GET /batch-house-balances?house_id` | Hero count, batch code, breed, `starting_date` |
 | `GET /mortality-logs?house_id&limit=1` | Recent activity row |
 | `GET /consumptions?house_id&limit=1` | Recent activity row |
 | `GET /weight-records?house_id&limit=1` | Recent activity row |
