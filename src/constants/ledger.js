@@ -17,6 +17,8 @@ const light = {
   surface: '#FFFFFF',
   ink: '#141C28',
   muted: '#515D6D',
+  // Labels under the plus menu's icons: softer than ink, still readable over glass.
+  menuLabel: '#3D4857',
   line: '#D3DBE5',
   success: '#1F7A48',
   warning: '#7A5000',
@@ -37,6 +39,7 @@ const dark = {
   surface: '#1A2534',
   ink: '#E9EEF5',
   muted: '#A3AFBF',
+  menuLabel: '#C6D0DC',
   line: '#314054',
   success: '#6FC293',
   warning: '#E9BE6E',

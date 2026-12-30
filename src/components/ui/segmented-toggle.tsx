@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
+import Animated, { useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
 
 import { AppText } from '@/components/ui/text';
 import { Radius, elevation, type ThemeColor } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+
+const TRACK_PADDING = 3;
 
 type Option<T extends string> = {
   value: T;
@@ -38,8 +42,29 @@ export function SegmentedToggle<T extends string>({
   const theme = useTheme();
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
 
+  // One marker slides between the segments, rather than each segment lighting up in place.
+  const [segment, setSegment] = useState(0);
+  const index = options.findIndex((opt) => opt.value === value);
+  const tint = options[index]?.activeTint;
+  // Animates the position, not the pixels, so it doesn't slide in when the width is first measured.
+  const position = useDerivedValue(() => withTiming(index, { duration: 240 }));
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: position.value * segment }] }));
+
   return (
-    <View style={[styles.track, { backgroundColor: theme.surfaceAlt, height }]}>
+    <View
+      style={[styles.track, { backgroundColor: theme.surfaceAlt, height }]}
+      onLayout={(e) => setSegment((e.nativeEvent.layout.width - TRACK_PADDING * 2) / options.length)}
+    >
+      {segment > 0 && index >= 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.marker,
+            { width: segment, backgroundColor: tint ? theme[tint] : theme.surface, ...elevation(scheme, 'card') },
+            slide,
+          ]}
+        />
+      ) : null}
       {options.map((opt) => {
         const active = opt.value === value;
         return (
@@ -49,13 +74,7 @@ export function SegmentedToggle<T extends string>({
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             accessibilityLabel={opt.label}
-            style={[
-              styles.segment,
-              active && {
-                backgroundColor: opt.activeTint ? theme[opt.activeTint] : theme.surface,
-                ...elevation(scheme, 'card'),
-              },
-            ]}
+            style={styles.segment}
           >
             <AppText variant="label" color={active ? (opt.activeColor ?? 'ink') : 'muted'}>
               {opt.label}
@@ -68,7 +87,8 @@ export function SegmentedToggle<T extends string>({
 }
 
 const styles = StyleSheet.create({
-  track: { flexDirection: 'row', borderRadius: Radius.pill, padding: 3 },
+  track: { flexDirection: 'row', borderRadius: Radius.pill, padding: TRACK_PADDING },
+  marker: { position: 'absolute', top: TRACK_PADDING, bottom: TRACK_PADDING, left: TRACK_PADDING, borderRadius: Radius.pill },
   segment: {
     flex: 1,
     alignItems: 'center',

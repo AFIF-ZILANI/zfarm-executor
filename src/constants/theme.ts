@@ -32,6 +32,7 @@ function roles(p: typeof ledger.light) {
     ink: p.ink,
     inkSoft: p.muted,
     muted: p.muted,
+    menuLabel: p.menuLabel,
     line: p.line,
 
     // Brand

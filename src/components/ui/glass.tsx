@@ -20,7 +20,7 @@ const LOOK = {
     dark: { tint: 'dark', intensity: 80, solid: 'rgba(26,37,52,0.97)', edge: 'rgba(255,255,255,0.16)' },
   },
   sheet: {
-    light: { tint: 'light', intensity: 86, solid: 'rgba(255,255,255,0.97)', edge: 'rgba(255,255,255,0.85)' },
+    light: { tint: 'light', intensity: 98, solid: 'rgba(255,255,255,0.97)', edge: 'rgba(255,255,255,0.85)' },
     dark: { tint: 'dark', intensity: 100, solid: 'rgba(26,37,52,0.98)', edge: 'rgba(255,255,255,0.16)' },
   },
   hero: {
