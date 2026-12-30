@@ -1,24 +1,26 @@
+/** @jsxImportSource nativewind */
 import { useState } from 'react';
-import { Alert, View, StyleSheet } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Feather from '@expo/vector-icons/Feather';
 
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Card } from '@/components/ui/card';
+import { InfoRow } from '@/components/profile-parts';
 import { EmptyState } from '@/components/ui/empty-state';
-import { StatusPill } from '@/components/ui/status-pill';
+import { Glass } from '@/components/ui/glass';
+import { HeroButton, HeroFigure, ListCard, Page, SectionHead } from '@/components/ui/page';
 import { TextField } from '@/components/ui/text-field';
 import { SubmitBar } from '@/components/ui/submit-bar';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AppText } from '@/components/ui/text';
-import { IconTile } from '@/components/ui/icon';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useGetData } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { can } from '@/lib/permissions';
+import { humanise } from '@/lib/profile-format';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { routeForTaskType } from '@/lib/task-forms';
+import { dueLabel } from '@/lib/tasks-view';
 import { formatTime } from '@/lib/format';
 import type { TaskAssignment } from '@/lib/types';
 import { goBack } from '@/lib/nav';
@@ -33,14 +35,15 @@ import { goBack } from '@/lib/nav';
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { employee } = useSession();
   const submit = useQueuedSubmit();
 
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // Read once at mount. Calling Date.now() during render is impure (the
+  // Read once at mount. Calling new Date() during render is impure (the
   // React Compiler rejects it), and the overdue line doesn't need to tick.
-  const [now] = useState(() => Date.now());
+  const [now] = useState(() => new Date());
 
   const { data: task, isLoading, isError } = useGetData<TaskAssignment>(
     `/task-assignments/${id}`,
@@ -49,25 +52,24 @@ export default function TaskDetailScreen() {
 
   if (isLoading) {
     return (
-      <Screen>
-        <Header title="Task" leading="back" />
-        <Card style={styles.card}>
-          <View style={styles.skeletons}>
-            <Skeleton width="70%" height={26} />
-            <Skeleton width="40%" height={18} />
-            <Skeleton height={18} />
-            <Skeleton height={18} />
-          </View>
-        </Card>
-      </Screen>
+      <Page hero={<TaskHead title="Task" />}>
+        <View className="mt-6">
+          <ListCard>
+            <View className="gap-6 p-4">
+              <Skeleton width="70%" height={24} />
+              <Skeleton height={24} />
+              <Skeleton height={24} />
+            </View>
+          </ListCard>
+        </View>
+      </Page>
     );
   }
 
   if (isError || !task) {
     // A 404 here is normal — managers cancel tasks.
     return (
-      <Screen>
-        <Header title="Task" leading="back" />
+      <Page hero={<TaskHead title="Task" />}>
         <EmptyState
           icon="alert-circle"
           tint="tintRed"
@@ -75,13 +77,13 @@ export default function TaskDetailScreen() {
           body="It may have been cancelled."
           action={{ label: 'Back to dashboard', onPress: () => router.replace('/') }}
         />
-      </Screen>
+      </Page>
     );
   }
 
   const formRoute = routeForTaskType(task.task.task_type?.code);
   const isOpen = task.status === 'PENDING';
-  const overdue = isOpen && new Date(task.due_at).getTime() < now;
+  const overdue = isOpen && new Date(task.due_at).getTime() < now.getTime();
   const isManager = can(employee?.role, 'assign_task');
 
   const openForm = () => {
@@ -125,82 +127,86 @@ export default function TaskDetailScreen() {
     ]);
   };
 
-  return (
-    <View style={styles.flex}>
-      <Screen bottomInset={isOpen ? 0 : Spacing.xl}>
-        {/* Title is generic: the task's own title is the first thing in the
-            card below, at a size that can wrap. A long title in a truncating
-            header loses the half that matters. */}
-        <Header title="Task" leading="back" />
+  const done = task.status === 'DONE';
+  // The header answers "when": the due time, or for a finished task the time it was finished.
+  const finishedAt = done ? task.completed_at : null;
+  const details: [label: string, value: string][] = [
+    ['Where', task.location_note ?? task.house?.name ?? 'Not set'],
+    ...(finishedAt ? [['Was due', dayAndTime(task.due_at, now)] as [string, string]] : []),
+    // No "Assigned by" row: TaskAssignment carries assigned_by_id but no relation, and a whole extra
+    // employee fetch for one name isn't worth it. Add it when the endpoint includes the relation.
+    ...(task.employee?.profile?.name ? [['For', task.employee.profile.name] as [string, string]] : []),
+    // Omitted when the task has no type. An unrecognised code shows here as a plain label.
+    ...(task.task.task_type?.code ? [['Type', humanise(task.task.task_type.code)] as [string, string]] : []),
+  ];
 
-        <Card style={styles.card}>
-          <View style={styles.head}>
-            <IconTile
-              name={formRoute ? 'clipboard' : 'check-square'}
-              tint={formRoute ? 'tintBlue' : 'surfaceAlt'}
-              color={formRoute ? 'info' : 'muted'}
-            />
-            <View style={styles.flex}>
-              <AppText variant="h2">{task.title}</AppText>
-              <View style={styles.pill}>
-                <StatusPill status={overdue ? 'OVERDUE' : task.status} />
-              </View>
-            </View>
-          </View>
-
-          {task.description ? (
-            <>
-              <View style={[styles.rule, { backgroundColor: theme.line }]} />
-              <AppText variant="body" color="inkSoft">
-                {task.description}
-              </AppText>
-            </>
-          ) : null}
-
-          <View style={[styles.rule, { backgroundColor: theme.line }]} />
-
-          <Detail label="Where" value={task.location_note ?? task.house?.name ?? 'Not set'} />
-          <Detail
-            label="Due"
-            value={formatTime(task.due_at)}
-            tone={overdue ? 'critical' : undefined}
+  const hero = (
+    <>
+      <TaskHead eyebrow="Task" title={task.title} />
+      <Glass tone="hero" style={{ marginTop: Spacing.xl }}>
+        <View className="flex-row items-center gap-4 pr-4">
+          <HeroFigure
+            value={dayAndTime(finishedAt ?? task.due_at, now)}
+            label={done ? (finishedAt ? 'Done' : 'Done, was due') : !isOpen ? 'Cancelled, was due' : overdue ? 'Overdue' : 'Due'}
           />
-          {/* No "Assigned by" row: TaskAssignment carries assigned_by_id but
-              no relation, and a whole extra employee fetch for one name isn't
-              worth it. Add it when the endpoint includes the relation. */}
-          {task.employee?.profile?.name ? (
-            <Detail label="For" value={task.employee.profile.name} />
-          ) : null}
-          {/* Omitted when the task has no type. An unrecognised code shows
-              here as a plain label rather than erroring. */}
-          {task.task.task_type?.code ? (
-            <Detail label="Type" value={task.task.task_type.code} mono />
-          ) : null}
-        </Card>
+          <Feather
+            name={done ? 'check-circle' : !isOpen ? 'x-circle' : overdue ? 'alert-circle' : 'clock'}
+            size={24}
+            color={theme.onHero}
+          />
+        </View>
+      </Glass>
+    </>
+  );
 
-        {isOpen && !formRoute && (
-          <View style={styles.card}>
+  return (
+    <View className="flex-1 bg-background">
+      <Page hero={hero}>
+        {task.description ? (
+          <>
+            <SectionHead title="What to do" />
+            <ListCard>
+              <Text className="p-4 font-body text-body text-ink">{task.description}</Text>
+            </ListCard>
+          </>
+        ) : null}
+
+        <SectionHead title="Details" />
+        <ListCard>
+          {details.map(([label, value], i) => (
+            <InfoRow key={label} label={label} value={value} last={i === details.length - 1} />
+          ))}
+        </ListCard>
+
+        {isOpen && !formRoute ? (
+          <>
+            <SectionHead title="Completion note" />
             <TextField
               label="Completion note"
+              hideLabel
               value={note}
               onChangeText={setNote}
               placeholder="Optional"
               multiline
+              style={{ backgroundColor: theme.surface }}
             />
-          </View>
-        )}
+          </>
+        ) : null}
 
         {!isOpen && task.completion_note ? (
-          <Card eyebrow="Completion note" style={styles.card}>
-            <AppText variant="body" color="inkSoft">
-              {task.completion_note}
-            </AppText>
-          </Card>
+          <>
+            <SectionHead title="Completion note" />
+            <ListCard>
+              <Text className="p-4 font-body text-body text-ink">{task.completion_note}</Text>
+            </ListCard>
+          </>
         ) : null}
-      </Screen>
 
-      {/* No submit bar once done or cancelled — the screen becomes read-only
-          and the tab bar returns. This is the one screen whose bottom chrome
+        {/* The submit bar clears the phone's own gesture bar; without it the page has to. */}
+        {isOpen ? null : <View style={{ height: insets.bottom }} />}
+      </Page>
+
+      {/* No submit bar once done or cancelled — the screen becomes read-only. This is the one screen whose bottom chrome
           depends on data. */}
       {isOpen && (
         <SubmitBar
@@ -214,36 +220,21 @@ export default function TaskDetailScreen() {
   );
 }
 
-function Detail({
-  label,
-  value,
-  mono,
-  tone,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  tone?: 'critical';
-}) {
+/** "Yesterday, 08:00". An unreadable date says so instead of "NaN:NaN". */
+function dayAndTime(iso: string, now: Date): string {
+  const day = dueLabel(iso, now);
+  return day ? `${day}, ${formatTime(iso)}` : 'No time set';
+}
+
+/** Back button and title. The title wraps: a long task cut short loses the half that matters. */
+function TaskHead({ eyebrow, title }: { eyebrow?: string; title: string }) {
   return (
-    <View style={styles.detail}>
-      <AppText variant="label" color="muted" style={styles.detailLabel}>
-        {label}
-      </AppText>
-      <AppText variant={mono ? 'data' : 'body'} color={tone ?? 'ink'} style={styles.flex}>
-        {value}
-      </AppText>
+    <View className={`flex-row gap-4 ${eyebrow ? 'items-start' : 'items-center'}`}>
+      <HeroButton icon="chevron-left" label="Back" onPress={goBack} />
+      <View className="flex-1">
+        {eyebrow ? <Text className="font-body text-caption text-onHero">{eyebrow}</Text> : null}
+        <Text className="font-heading text-title text-onHero">{title}</Text>
+      </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { marginTop: Spacing.md },
-  skeletons: { gap: Spacing.md },
-  head: { flexDirection: 'row', gap: Spacing.md },
-  pill: { marginTop: Spacing.sm, alignSelf: 'flex-start' },
-  rule: { height: 1, marginVertical: Spacing.lg },
-  detail: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, minHeight: 28 },
-  detailLabel: { width: 88 },
-});
