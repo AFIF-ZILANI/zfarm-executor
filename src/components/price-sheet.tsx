@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/text';
@@ -80,7 +80,7 @@ export function PriceSheet({
             </AppText>
           ) : null}
         </View>
-        <AppText variant="h2">{cost === null ? 'Unknown' : formatMoney(cost)}</AppText>
+        <AppText variant="figure">{cost === null ? 'Unknown' : formatMoney(cost)}</AppText>
       </View>
 
       <NumberField
@@ -124,7 +124,7 @@ export function PriceSheet({
       />
       {onLater ? (
         <>
-          <Button variant="secondary" label="Price later" icon="clock" onPress={onLater} />
+          <Button variant="secondary" label="Price later" icon="clock" onPress={onLater} block />
           <AppText variant="caption" color="muted">
             Not agreed yet? Save the sale now and set the price on it later. Money taken counts as the customer&apos;s
             advance.
@@ -148,18 +148,29 @@ export function SheetModal({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      {/* The 85% cap lives here, against the screen. On the ScrollView it was 85% of this wrapper, which is the
-          content's own height, so the bottom 15% (Cancel) was always cut off and the page showed through. */}
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap}>
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          style={[styles.sheet, { backgroundColor: theme.surface }]}
-          contentContainerStyle={{ padding: Spacing.lg, paddingBottom: insets.bottom + Spacing.lg }}
-        >
-          {children}
-        </ScrollView>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      // Both, so the sheet reaches the real bottom edge instead of stopping above the phone's own bar.
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
+      {/* Edge to edge, Android no longer lifts the window for the keyboard: this keeps the field above it. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+        {/* The 85% cap lives here, against the screen: on the ScrollView it cut off the last button. */}
+        <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+          <View style={[styles.handle, { backgroundColor: theme.line }]} />
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={styles.scroll}
+            contentContainerStyle={{ padding: Spacing.lg, paddingBottom: insets.bottom + Spacing.lg }}
+          >
+            {children}
+          </ScrollView>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -170,6 +181,7 @@ const styles = StyleSheet.create({
   wrap: { gap: Spacing.md },
   costRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheetWrap: { maxHeight: '85%' },
-  sheet: { flexShrink: 1, borderTopLeftRadius: Radius.card, borderTopRightRadius: Radius.card },
+  sheet: { maxHeight: '85%', borderTopLeftRadius: Radius.sheet, borderTopRightRadius: Radius.sheet },
+  handle: { alignSelf: 'center', width: 32, height: 4, borderRadius: Radius.pill, marginTop: Spacing.sm },
+  scroll: { flexGrow: 0, flexShrink: 1 },
 });

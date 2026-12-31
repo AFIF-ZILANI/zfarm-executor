@@ -76,7 +76,7 @@ export function SegmentedToggle<T extends string>({
             accessibilityLabel={opt.label}
             style={styles.segment}
           >
-            <AppText variant="label" color={active ? (opt.activeColor ?? 'ink') : 'muted'}>
+            <AppText variant="label" color={active ? (opt.activeColor ?? 'ink') : 'muted'} style={styles.label}>
               {opt.label}
             </AppText>
           </Pressable>
@@ -95,4 +95,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: Radius.pill,
   },
+  // The segment's full width: sized to its words, Android measured "৳ off" too narrow and dropped the "off".
+  label: { alignSelf: 'stretch', textAlign: 'center' },
 });

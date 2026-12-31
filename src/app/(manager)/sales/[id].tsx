@@ -1,28 +1,25 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+/** @jsxImportSource nativewind */
+import { Fragment, useState } from 'react';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { SheetModal } from '@/components/price-sheet';
+import { MoneyRow, SoldPacksRow, discountText, saleDate } from '@/components/sale-parts';
 import { Button } from '@/components/ui/button';
-import { NumberField } from '@/components/ui/number-field';
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Card } from '@/components/ui/card';
 import { LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import { NumberField } from '@/components/ui/number-field';
+import { Divider, HeroBar, ListCard, Page, SectionHead, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { StatusPill } from '@/components/ui/status-pill';
+import { WithSubmitBar } from '@/components/ui/submit-bar';
 import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
 import { ApiError, apiFetch, useGetData } from '@/lib/api';
 import { formatMoney, parseMoney } from '@/lib/format';
+import { goBack } from '@/lib/nav';
 import type { CounterSaleDetail } from '@/lib/types';
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-
-const discountText = (type: 'FLAT' | 'PERCENT' | null, value: string | null) =>
-  type === null || value === null ? null : type === 'FLAT' ? `${formatMoney(value)} off` : `${parseMoney(value)}% off`;
 
 /** One of this manager's own sales, read-only: lines at their sold prices, discounts, scan progress and payments.
  *  Never shows what the stock cost the farm. */
@@ -32,97 +29,156 @@ export default function SaleDetailScreen() {
   const s = sale.data;
   const [pricing, setPricing] = useState(false);
   const pending = s?.lines.filter((l) => l.price_pending) ?? [];
+  const billDiscount = s ? discountText(s.discount_type, s.discount_value) : null;
+
+  const hero = (
+    <>
+      <HeroTitle
+        title={s ? (s.customer_name ?? 'Walk-in') : 'Sale'}
+        subtitle={s ? saleDate(s.sale_date) : undefined}
+        leading="back"
+        onLeave={goBack}
+      />
+      {s ? <SaleHero sale={s} pending={pending.length} /> : null}
+    </>
+  );
 
   return (
-    <Screen>
-      <Header title="Sale" leading="back" />
-      {sale.isError && !s ? (
-        <LoadFailed compact={false} what="this sale" onRetry={() => void sale.refetch()} />
-      ) : !s ? (
-        <View style={styles.stack}>
-          <Skeleton height={96} />
-          <Skeleton height={160} />
-        </View>
-      ) : (
-        <View style={styles.stack}>
-          <View style={styles.head}>
-            <View style={styles.flex}>
-              <AppText variant="h2">{s.customer_name ?? 'Walk-in'}</AppText>
-              <AppText variant="caption" color="muted">
-                {formatDate(s.sale_date)}
-              </AppText>
-            </View>
-            {s.status === 'CANCELLED' ? (
-              <StatusPill status="CANCELLED" />
-            ) : s.price_pending ? (
-              <StatusPill status="PENDING" label="Price pending" />
-            ) : null}
-          </View>
-
-          {pending.length > 0 ? (
-            <Card>
-              <AppText variant="bodyStrong" color="warning">
-                {pending.length} {pending.length === 1 ? 'item needs' : 'items need'} a price
-              </AppText>
-              <AppText variant="caption" color="muted">
-                Any advance the customer gave is used on this sale once it is priced.
-              </AppText>
-              <Button label="Set prices" icon="tag" onPress={() => setPricing(true)} />
-            </Card>
-          ) : null}
-
-          <Card eyebrow="Items">
-            {s.lines.map((l, i) => (
-              <View key={l.id ?? i} style={styles.item}>
-                <View style={styles.line}>
-                  <AppText variant="bodyStrong" style={styles.flex} numberOfLines={2}>
-                    {l.item_name}
-                  </AppText>
-                  <AppText variant="bodyStrong" color={l.price_pending ? 'warning' : 'ink'}>
-                    {l.price_pending ? 'Price later' : formatMoney(l.total_price)}
-                  </AppText>
-                </View>
-                <AppText variant="caption" color="muted">
-                  {parseMoney(l.quantity)}
-                  {l.unit ? ` ${l.unit.toLowerCase()}` : s.kind === 'CODED' ? ' bottles' : ''}
-                  {l.price_pending ? '' : ` × ${formatMoney(l.unit_price)}`}
-                  {discountText(l.discount_type, l.discount_value) ? ` · ${discountText(l.discount_type, l.discount_value)}` : ''}
-                  {s.kind === 'CODED' ? ` · ${l.scanned} of ${parseMoney(l.quantity)} scanned` : ''}
-                </AppText>
+    <WithSubmitBar
+      bar={pending.length > 0 ? { label: 'Set prices', icon: 'tag', onPress: () => setPricing(true) } : undefined}
+    >
+      <Page hero={hero} onRefresh={() => sale.refetch()}>
+        {!s ? (
+          <StateCard>
+            {sale.isError ? (
+              <LoadFailed what="this sale" onRetry={() => void sale.refetch()} />
+            ) : (
+              <View className="gap-6 p-4">
+                <Skeleton height={48} />
+                <Skeleton height={48} />
               </View>
-            ))}
-          </Card>
-
-          <Card eyebrow="Money">
-            {discountText(s.discount_type, s.discount_value) ? (
-              <Row label="Bill discount" value={discountText(s.discount_type, s.discount_value)!} />
-            ) : null}
-            <Row label={s.price_pending ? 'Priced so far' : 'Total'} value={formatMoney(s.total)} strong />
-            {s.price_pending ? null : (
-              <>
-                <Row label="Paid" value={formatMoney(s.paid)} />
-                <Row label="Due" value={formatMoney(s.due)} strong />
-              </>
             )}
-            {s.payments.map((p, i) => (
-              <AppText key={i} variant="caption" color="muted">
-                {formatDate(p.date)} · {formatMoney(p.amount)}
-                {p.account ? ` into ${p.account}` : ''}
-              </AppText>
-            ))}
-          </Card>
+          </StateCard>
+        ) : (
+          <>
+            {s.waiting_scan ? (
+              <View className="mt-6">
+                <ListCard>
+                  <SoldPacksRow note="Some bottles on this sale still need scanning out" />
+                </ListCard>
+              </View>
+            ) : null}
 
-          {s.waiting_scan ? (
-            <AppText variant="caption" color="muted">
-              Some bottles on this sale still need scanning out. Open Sold packs from the Sales screen.
-            </AppText>
-          ) : null}
-        </View>
-      )}
+            <SectionHead title="Items" note={String(s.lines.length)} />
+            <ListCard>
+              {s.lines.map((l, i) => (
+                <Fragment key={l.id ?? i}>
+                  {i > 0 ? <Divider /> : null}
+                  <LineRow line={l} coded={s.kind === 'CODED'} />
+                </Fragment>
+              ))}
+              {billDiscount ? (
+                <View className="border-t border-line p-4">
+                  <MoneyRow label="Discount on the bill" value={billDiscount} />
+                </View>
+              ) : null}
+            </ListCard>
+
+            {s.payments.length > 0 ? (
+              <>
+                <SectionHead title="Payments" note={String(s.payments.length)} />
+                <ListCard>
+                  {s.payments.map((p, i) => (
+                    <Fragment key={i}>
+                      {i > 0 ? <Divider /> : null}
+                      <View className="flex-row items-center gap-4 p-4">
+                        <View className="flex-1">
+                          <Text className="font-body-medium text-body text-ink" numberOfLines={1}>
+                            {p.account ?? 'Payment'}
+                          </Text>
+                          <Text className="font-body text-caption text-muted">{saleDate(p.date)}</Text>
+                        </View>
+                        <Text className="font-body-semibold text-body text-ink">{formatMoney(p.amount)}</Text>
+                      </View>
+                    </Fragment>
+                  ))}
+                </ListCard>
+              </>
+            ) : null}
+          </>
+        )}
+      </Page>
       <SheetModal visible={pricing} onClose={() => setPricing(false)}>
         {pricing && s ? <SetPrices saleId={s.id} lines={pending} onDone={() => setPricing(false)} /> : null}
       </SheetModal>
-    </Screen>
+    </WithSubmitBar>
+  );
+}
+
+/** The bill as one figure, then how much of it has come in. Until every item has a price the due isn't known, so
+ *  it says what is missing instead. */
+function SaleHero({ sale, pending }: { sale: CounterSaleDetail; pending: number }) {
+  const total = parseMoney(sale.total);
+  const cancelled = sale.status === 'CANCELLED';
+  const label = cancelled ? 'Cancelled' : sale.price_pending ? 'Priced so far' : 'Total';
+  return (
+    <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+      <View className="gap-2 p-4">
+        <View>
+          <Text
+            className="font-body-semibold text-hero text-onHero"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {formatMoney(sale.total)}
+          </Text>
+          <Text className="font-body text-caption text-onHero">{label}</Text>
+        </View>
+        {cancelled ? null : sale.price_pending ? (
+          <Text className="font-body-medium text-caption text-onHero">
+            {pending} {pending === 1 ? 'item needs' : 'items need'} a price. Any advance the customer gave is used once it
+            is set.
+          </Text>
+        ) : (
+          <>
+            <HeroBar ratio={total > 0 ? Math.min(1, Math.max(0, parseMoney(sale.paid) / total)) : 1} />
+            <View className="flex-row justify-between gap-4">
+              <Text className="font-body text-caption text-onHero">Paid {formatMoney(sale.paid)}</Text>
+              <Text className="font-body-medium text-caption text-onHero">
+                {parseMoney(sale.due) > 0 ? `Due ${formatMoney(sale.due)}` : 'Nothing due'}
+              </Text>
+            </View>
+          </>
+        )}
+      </View>
+    </Glass>
+  );
+}
+
+function LineRow({ line: l, coded }: { line: CounterSaleDetail['lines'][number]; coded: boolean }) {
+  const quantity = parseMoney(l.quantity);
+  const unit = l.unit ? ` ${l.unit.toLowerCase()}` : coded ? (quantity === 1 ? ' bottle' : ' bottles') : '';
+  const note = [
+    `${quantity}${unit}${l.price_pending ? '' : ` × ${formatMoney(l.unit_price)}`}`,
+    discountText(l.discount_type, l.discount_value),
+    coded ? `${l.scanned} of ${quantity} scanned` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <View className="flex-row items-center gap-4 p-4">
+      <View className="flex-1">
+        <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
+          {l.item_name}
+        </Text>
+        <Text className="font-body text-caption text-muted">{note}</Text>
+      </View>
+      {l.price_pending ? (
+        <Text className="font-body-medium text-caption text-warning">Price later</Text>
+      ) : (
+        <Text className="font-body-semibold text-body text-ink">{formatMoney(l.total_price)}</Text>
+      )}
+    </View>
   );
 }
 
@@ -162,7 +218,7 @@ function SetPrices({
   };
 
   return (
-    <View style={styles.stack}>
+    <View className="gap-4">
       <AppText variant="h2">Set prices</AppText>
       {lines.map((l, i) => (
         <NumberField
@@ -185,22 +241,3 @@ function SetPrices({
     </View>
   );
 }
-
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <View style={styles.line}>
-      <AppText variant={strong ? 'bodyStrong' : 'body'} color={strong ? 'ink' : 'muted'}>
-        {label}
-      </AppText>
-      <AppText variant={strong ? 'h2' : 'body'}>{value}</AppText>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  stack: { gap: Spacing.md, marginTop: Spacing.md },
-  head: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  item: { gap: Spacing.xs, paddingVertical: Spacing.xs },
-  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: Spacing.md },
-});
