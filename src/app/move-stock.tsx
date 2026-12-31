@@ -1,7 +1,11 @@
-import { useState } from 'react';
-import { Alert, View, StyleSheet } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { StyleSheet, View, type ScrollView } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 
+import { SheetModal } from '@/components/price-sheet';
+import { StockChange, type StockChangeRow } from '@/components/stock-change';
+import { Button } from '@/components/ui/button';
 import { FormCard } from '@/components/ui/form-card';
 import { FormScreen } from '@/components/ui/form-screen';
 import { useHouseOptions } from '@/components/ui/house-picker';
@@ -11,41 +15,40 @@ import { NumberField } from '@/components/ui/number-field';
 import { TextField } from '@/components/ui/text-field';
 import { PillSelect } from '@/components/ui/pill-select';
 import { AppText } from '@/components/ui/text';
-import { Icon } from '@/components/ui/icon';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { isTooMuch, moveProblems, placeKey, route, type MoveProblems, type Place } from '@/lib/move-stock';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { useGetData, type Paginated } from '@/lib/api';
 import { bagSize, formatBalance, formatStock, usableUnits, type StockRow } from '@/lib/stock-summary';
-import { humanise } from '@/lib/profile-format';
 import type { Item, Warehouse } from '@/lib/types';
 import { goBack } from '@/lib/nav';
-
-type Place = { type: 'WAREHOUSE' | 'HOUSE'; id: string; name: string };
-
-const placeKey = (p: Place) => `${p.type}:${p.id}`;
 
 /**
  * Uncoded stock (feed, husk, supplies) moved by quantity: warehouse -> house, house -> house,
  * or back to the warehouse. One POST /stock-transfers, which writes the OUT/IN ledger pair.
- * Coded units move by scan instead (scan/allocate.tsx). Opened from a house, the house is the
- * source and the warehouse the destination, since that is the return this screen exists for.
+ * Coded units move by scan instead (scan/allocate.tsx).
+ *
+ * Reads top to bottom as the question a worker has: what, from where, to where, how much, and what that leaves in
+ * both places. The Move button is never dead: tapping it early marks each missing field in its own place.
  *
  * Quantity can be typed in any usable unit (bags, not just kg); the server converts it to Item.unit.
  * Stock checks run in the base unit, so "3 bags" is compared as 150 kg.
  */
 export default function MoveStockScreen() {
   const params = useLocalSearchParams<{ house_id?: string }>();
-  const theme = useTheme();
   const submit = useQueuedSubmit();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const amountY = useRef(0);
 
   const [item, setItem] = useState<Item | null>(null);
   const [from, setFrom] = useState<Place | null>(null);
   const [to, setTo] = useState<Place | null>(null);
-  const [touched, setTouched] = useState(false);
   const [quantity, setQuantity] = useState('');
   const [unitCode, setUnitCode] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  // Missing fields are marked only after a tap on Move; too much is said while typing.
+  const [tried, setTried] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const warehouses = useGetData<Paginated<Warehouse>>('/warehouses?limit=100', ['warehouses']);
@@ -61,11 +64,6 @@ export default function MoveStockScreen() {
     ...(warehouses.data?.results ?? []).map((w) => ({ type: 'WAREHOUSE' as const, id: w.id, name: w.name })),
     ...(houses.data?.results ?? []).map((h) => ({ type: 'HOUSE' as const, id: h.id, name: h.name })),
   ];
-  const firstWarehouse = places.find((p) => p.type === 'WAREHOUSE') ?? null;
-  const prefillHouse = places.find((p) => p.type === 'HOUSE' && p.id === params.house_id) ?? null;
-  // Derived until the person picks, same as usePrefillHouse.
-  const source = touched ? from : (prefillHouse ?? firstWarehouse);
-  const dest = touched ? to : prefillHouse ? firstWarehouse : null;
 
   const balanceAt = (p: Place) =>
     item
@@ -74,37 +72,79 @@ export default function MoveStockScreen() {
           .reduce((sum, r) => sum + (Number(r.balance) || 0), 0)
       : null;
 
+  const { sources, targets, source, dest } = route({
+    places,
+    from,
+    to,
+    house: places.find((p) => p.type === 'HOUSE' && p.id === params.house_id) ?? null,
+    balanceAt,
+  });
+
   const units = item ? usableUnits(item) : [];
   // Nothing (or a unit of the previous item) picked: feed moves by the bag, so start on Bag, else the base
   // unit. Same rule as Use supplies.
   const unit = units.find((u) => u.unit === unitCode) ?? units.find((u) => u.unit === 'BAG') ?? units[0] ?? null;
-  const unitText = (code: string | undefined) => (code ? humanise(code).toLowerCase() : '');
-  const baseText = unitText(item?.unit);
-  // Feed (anything kept in bags) reads "X Bag Y kg"; everything else as a number and its unit.
-  const bagged = !!item && bagSize(item) > 0;
-  const stock = (n: number): string => (item ? formatStock(n, item) : `${formatBalance(n)} ${baseText}`);
+  const factor = unit?.factor ?? 1;
+  const stock = (n: number): string => (item ? formatStock(n, item) : formatBalance(n));
 
   const onHand = source ? balanceAt(source) : null;
-  const quantityNum = Number(quantity);
-  const baseQty = quantityNum * (unit?.factor ?? 1);
-  const samePlace = !!source && !!dest && placeKey(source) === placeKey(dest);
-  const bothWarehouses = source?.type === 'WAREHOUSE' && dest?.type === 'WAREHOUSE';
-  // The server refuses more than the source holds, so catch it here rather than as a failed sync.
-  const overStock = onHand !== null && baseQty > onHand;
-  const isValid = !!item && !!source && !!dest && !samePlace && !bothWarehouses && quantityNum > 0 && !overStock;
+  const baseQty = (Number(quantity) || 0) * factor;
+  const tooMuch = isTooMuch(baseQty, onHand);
+  const problems = moveProblems({
+    item: !!item,
+    source,
+    dest,
+    quantity: baseQty,
+    onHand,
+    onHandText: stock(onHand ?? 0),
+  });
+  const shown: MoveProblems = tried ? problems : tooMuch ? { quantity: problems.quantity } : {};
 
-  const pick = (which: 'from' | 'to', p: Place) => {
-    // The first pick freezes the other side at whatever was prefilled.
-    if (!touched) {
-      setFrom(source);
-      setTo(dest);
-      setTouched(true);
-    }
-    if (which === 'from') setFrom(p);
-    else setTo(p);
+  // The amount in the words it was entered in; feed always reads in bags.
+  const amount = item && bagSize(item) > 0 ? stock(baseQty) : `${formatBalance(Number(quantity) || 0)} ${unit?.name ?? ''}`.trim();
+  const canShowAfter = baseQty > 0 && !tooMuch;
+  const change = (p: Place, sign: 1 | -1): StockChangeRow => {
+    const now = balanceAt(p) ?? 0;
+    return {
+      name: p.name,
+      type: p.type,
+      now: stock(now),
+      // Never "-0": a whole-balance move can land a float hair under zero.
+      after: canShowAfter ? stock(Math.max(0, now + sign * baseQty)) : null,
+      change: canShowAfter ? { text: `${sign > 0 ? '+' : '−'} ${stock(baseQty)}`, arrives: sign > 0 } : null,
+    };
+  };
+  const changes = item && source && dest ? [change(source, -1), change(dest, 1)] : null;
+
+  // One tap for a whole load: fills in everything the place has and goes straight on to the check before moving.
+  const moveAll = () => {
+    if (onHand === null || !item) return;
+    // In the unit picked when that comes out whole, else in the base unit: "340 kg", never "6.8 bags".
+    const count = Math.round(onHand / factor);
+    const whole = Math.abs(count * factor - onHand) < 1e-6;
+    if (!whole) setUnitCode(item.unit);
+    setQuantity(String(whole ? count : onHand));
+    setTried(true);
+    if (dest) setConfirming(true);
+    else refuse(0);
   };
 
-  const doSubmit = async () => {
+  /** Buzzes and brings the field that needs a look into view; its own message says what is wrong. */
+  const refuse = (y: number) => {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    scroll.current?.scrollTo({ y, animated: true });
+  };
+
+  const review = () => {
+    setTried(true);
+    if (Object.keys(problems).length === 0) {
+      setConfirming(true);
+      return;
+    }
+    refuse(problems.item || problems.from || problems.to ? 0 : amountY.current);
+  };
+
+  const move = async () => {
     if (!item || !source || !dest) return;
     setSubmitting(true);
     try {
@@ -116,43 +156,37 @@ export default function MoveStockScreen() {
           from_location_id: source.id,
           to_location_type: dest.type,
           to_location_id: dest.id,
-          quantity: quantityNum,
+          quantity: Number(quantity),
           unit: unit?.unit ?? item.unit,
           ...(note.trim() && { note: note.trim() }),
         },
       });
+      setConfirming(false);
       if (queued) goBack();
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleSubmit = () => {
-    const left = onHand !== null ? stock(onHand - baseQty) : null;
-    const converted = !bagged && unit && unit.factor !== 1 ? ` (${stock(baseQty)})` : '';
-    Alert.alert(
-      `Move ${bagged ? stock(baseQty) : `${quantity} ${unit?.name.toLowerCase() ?? ''}`} ${item?.name.toLowerCase()}?`,
-      `${source?.name} → ${dest?.name}${converted}.${left !== null ? ` ${source?.name} keeps ${left}.` : ''} A mistake needs a second move back.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Move', onPress: doSubmit },
-      ],
-    );
-  };
-
-  const placeField = (label: string, value: Place | null, which: 'from' | 'to', error?: string) => (
+  const placeField = (
+    label: string,
+    value: Place | null,
+    options: Place[],
+    onChange: (p: Place) => void,
+    error?: string,
+    helper?: string,
+  ) => (
     <PickerField
       label={label}
       value={value}
-      options={places}
+      options={options}
       getKey={placeKey}
       getLabel={(p) => p.name}
       getSubLabel={(p) => {
         const b = balanceAt(p);
-        const kind = p.type === 'WAREHOUSE' ? 'Warehouse' : 'House';
-        return b === null ? kind : `${kind} · ${stock(b)}`;
+        return b === null ? (p.type === 'WAREHOUSE' ? 'Warehouse' : 'House') : `${stock(b)} there now`;
       }}
-      onChange={(p) => pick(which, p)}
+      onChange={onChange}
       loading={warehouses.isLoading || houses.isLoading}
       onRetry={
         (warehouses.isError && !warehouses.data) || (houses.isError && !houses.data)
@@ -163,6 +197,7 @@ export default function MoveStockScreen() {
           : undefined
       }
       error={error}
+      helper={helper}
       emptyLabel="No warehouses or houses."
     />
   );
@@ -170,29 +205,13 @@ export default function MoveStockScreen() {
   return (
     <FormScreen
       title="Move supplies"
-      hint="Feed, husk and other uncoded stock, by quantity. Returns to the warehouse too."
       dirty={!!item || !!quantity || !!note}
-      submit={{
-        // The amount as typed, in the unit picked, no item name: "Move 3 Bag", "Move 20 Kg".
-        label: quantityNum > 0 && item ? `Move ${quantity} ${unit?.name ?? ''}`.trim() : 'Move supplies',
-        onPress: handleSubmit,
-        disabled: !isValid,
-        reason: !item
-          ? 'Pick an item.'
-          : !source || !dest
-            ? 'Pick where it moves from and to.'
-            : samePlace || bothWarehouses
-              ? 'Pick a different place to move to.'
-              : !(quantityNum > 0)
-                ? 'Enter the quantity.'
-                : overStock
-                  ? `${source.name} doesn't have that much.`
-                  : undefined,
-        loading: submitting,
-      }}
+      scrollRef={scroll}
+      submit={{ label: baseQty > 0 && item ? `Move ${amount}` : 'Move', onPress: review }}
     >
-      <FormCard title="What">
+      <FormCard>
         <ItemPicker
+          label="What are you moving?"
           value={item}
           onChange={(i) => {
             setItem(i);
@@ -203,71 +222,78 @@ export default function MoveStockScreen() {
           filterLoading={stockRows.isLoading}
           onFilterRetry={stockRows.isError && !stockRows.data ? () => void stockRows.refetch() : undefined}
           emptyLabel="Nothing in stock to move."
+          error={shown.item}
         />
+        {placeField(
+          'From',
+          source,
+          sources,
+          setFrom,
+          shown.from,
+          onHand === null ? undefined : `${stock(onHand)} there now`,
+        )}
+        {placeField('To', dest, targets, setTo, shown.to)}
       </FormCard>
 
-      <FormCard>{placeField('From', source, 'from')}</FormCard>
-
-      <View style={styles.arrow}>
-        <View style={[styles.arrowDot, { backgroundColor: theme.surfaceAlt }]}>
-          <Icon name="arrow-down" size={20} color="muted" />
-        </View>
+      <View onLayout={(e) => (amountY.current = e.nativeEvent.layout.y)}>
+        <FormCard title="How much?">
+          {units.length > 1 ? (
+            <View style={styles.group}>
+              <AppText variant="eyebrow" color="muted">
+                Unit
+              </AppText>
+              <PillSelect
+                options={units.map((u) => ({
+                  value: u.unit,
+                  label: u.factor === 1 ? u.name : `${u.name} (${formatBalance(u.factor)} ${item?.unit.toLowerCase()})`,
+                }))}
+                value={unit?.unit ?? null}
+                onChange={setUnitCode}
+              />
+            </View>
+          ) : null}
+          <NumberField
+            label="Quantity"
+            value={quantity}
+            onChangeText={setQuantity}
+            unit={unit?.name}
+            steppers
+            error={shown.quantity}
+          />
+          {onHand ? <Button label={`Move all ${stock(onHand)}`} variant="secondary" onPress={moveAll} block /> : null}
+        </FormCard>
       </View>
 
-      <FormCard title="To, how much">
-        {placeField(
-          'To',
-          dest,
-          'to',
-          samePlace
-            ? 'Pick a different place from the source.'
-            : bothWarehouses
-              ? "Warehouse-to-warehouse moves aren't supported."
-              : undefined,
-        )}
+      {changes ? (
+        <FormCard title="What will change">
+          <StockChange rows={changes} />
+        </FormCard>
+      ) : null}
 
-        {units.length > 1 ? (
-          <View style={styles.group}>
-            <AppText variant="eyebrow" color="muted">
-              Unit
-            </AppText>
-            <PillSelect
-              options={units.map((u) => ({
-                value: u.unit,
-                label: u.factor === 1 ? u.name : `${u.name} · ${formatBalance(u.factor)} ${baseText}`,
-              }))}
-              value={unit?.unit ?? null}
-              onChange={setUnitCode}
-            />
-          </View>
-        ) : null}
-
-        <NumberField
-          label="Quantity"
-          value={quantity}
-          onChangeText={setQuantity}
-          unit={unit?.name}
-          warn={overStock}
-          helper={
-            onHand === null || !source
-              ? undefined
-              : overStock
-                ? `${source.name} only has ${stock(onHand)}.`
-                : (bagged || (unit && unit.factor !== 1)) && quantityNum > 0
-                  ? `= ${stock(baseQty)} · ${stock(onHand)} at ${source.name}`
-                  : `${stock(onHand)} at ${source.name}`
-          }
-          helperColor={overStock ? 'critical' : 'muted'}
-        />
-
+      <FormCard>
         <TextField label="Note (optional)" value={note} onChangeText={setNote} multiline />
       </FormCard>
+
+      <SheetModal visible={confirming && !!changes} onClose={() => (submitting ? undefined : setConfirming(false))}>
+        <View style={styles.sheet}>
+          <View>
+            <AppText variant="h2">Move {amount}?</AppText>
+            <AppText variant="body" color="muted">
+              {item?.name}
+            </AppText>
+          </View>
+          {changes ? <StockChange rows={changes} /> : null}
+          <View style={styles.group}>
+            <Button label="Yes, move it" onPress={() => void move()} loading={submitting} block />
+            <Button label="Go back" variant="ghost" onPress={() => setConfirming(false)} disabled={submitting} block />
+          </View>
+        </View>
+      </SheetModal>
     </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
   group: { gap: Spacing.sm },
-  arrow: { alignItems: 'center', marginVertical: -Spacing.xs },
-  arrowDot: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  sheet: { gap: Spacing.xxl },
 });

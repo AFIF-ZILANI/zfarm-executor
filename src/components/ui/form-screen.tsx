@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View, type ScrollView } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +29,7 @@ type FormScreenProps = {
   onLeave?: () => void;
   /** Turns the bar's blur off. See WithSubmitBar. */
   solid?: boolean;
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 };
 
 /** Back or ✕ and the title, on the blue header. */
@@ -91,7 +92,7 @@ export function FormHeader(props: ComponentProps<typeof HeroTitle>) {
  * scrolling body, glass Save bar. The tab bar is hidden on these routes,
  * so the submit bar owns the bottom. docs/layout/07-log-mortality.md.
  */
-export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, solid }: FormScreenProps) {
+export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, solid, scrollRef }: FormScreenProps) {
   const focused = useIsFocused();
 
   const close = () => {
@@ -119,7 +120,7 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
         <FormHeader title={title} leading={leading} onLeave={close} />
 
         <View style={styles.under}>
-          <Screen edges={[]}>
+          <Screen edges={[]} scrollRef={scrollRef}>
             <View style={styles.body}>
               {hint ? (
                 <AppText variant="caption" color="muted">

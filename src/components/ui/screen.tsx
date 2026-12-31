@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type ComponentRef, type Ref } from 'react';
 import { ScrollView, StyleSheet, View, type ScrollViewProps, type ViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,6 +23,8 @@ type ScreenProps = ViewProps & {
   edges?: ('top' | 'bottom')[];
   /** Pull-to-refresh for a scrolling screen (a <RefreshControl/>). Ignored when `scroll` is false. */
   refreshControl?: ScrollViewProps['refreshControl'];
+  /** To bring a field into view, e.g. the one with the error. */
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 };
 
 /** Ground fill, 16dp horizontal padding — the shell every screen is built on.
@@ -34,12 +36,12 @@ export function Screen({
   bottomInset = 0,
   edges = ['top'],
   refreshControl,
+  scrollRef,
   ...rest
 }: ScreenProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useContext(TabBarSpace);
-  const Container = scroll ? ScrollView : View;
 
   return (
     // Padding from the insets hook, not <SafeAreaView>: that one measures after the first frame, so a tab opened for
@@ -52,17 +54,21 @@ export function Screen({
         edges.includes('bottom') && { paddingBottom: insets.bottom },
       ]}
     >
-      <Container
-        style={scroll ? undefined : [styles.body, style]}
-        contentContainerStyle={
-          scroll ? [styles.bodyScroll, { paddingBottom: bottomInset + tabSpace + Spacing.xxl }, style] : undefined
-        }
-        showsVerticalScrollIndicator={false}
-        {...(scroll ? { refreshControl } : {})}
-        {...rest}
-      >
-        {children}
-      </Container>
+      {scroll ? (
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={[styles.bodyScroll, { paddingBottom: bottomInset + tabSpace + Spacing.xxl }, style]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={refreshControl}
+          {...rest}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[styles.body, style]} {...rest}>
+          {children}
+        </View>
+      )}
     </View>
   );
 }
