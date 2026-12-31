@@ -20,10 +20,10 @@ import { ask } from '@/lib/ask';
 import { isTooMuch } from '@/lib/move-stock';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { allOf, bagSize, formatBalance, formatStock, usableUnits } from '@/lib/stock-summary';
 import type { HouseSupply } from '@/lib/house-stock';
 import { humanise } from '@/lib/profile-format';
-import { goBack } from '@/lib/nav';
 
 /**
  * "Use supplies": feed, husk and any other item without QR codes, used up in a house. One POST /consumptions
@@ -41,7 +41,7 @@ export default function UseSuppliesScreen() {
   const [unitCode, setUnitCode] = useState<string | null>(null);
   const [quantity, setQuantity] = useState('');
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { balance } = useResolvedBatch(house?.id);
   // Only what this house holds: items without codes, moved in, not chicks. Same queries as the house page.
@@ -81,9 +81,8 @@ export default function UseSuppliesScreen() {
 
   const send = async (entered: string, unitUsed: string) => {
     if (!house || !item || !employee) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Saving…', 'Saved', () =>
+      submit({
         endpoint: '/consumptions',
         body: {
           house_id: house.id,
@@ -95,11 +94,8 @@ export default function UseSuppliesScreen() {
           ...(note.trim() && { note: note.trim() }),
         },
         taskId: params.task_id,
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const confirm = (what: string, entered: string, unitUsed: string, base: number) =>
@@ -134,7 +130,7 @@ export default function UseSuppliesScreen() {
       submit={{
         label: quantityNum > 0 && item ? `Use ${amount}` : 'Use supplies',
         onPress: review,
-        loading: submitting,
+        saving,
       }}
     >
       <FormCard>

@@ -18,7 +18,7 @@ import { OfflineNote } from '@/components/scan-parts';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetData } from '@/lib/api';
-import { goBack } from '@/lib/nav';
+import { settled, useSave } from '@/lib/use-save';
 import { isStockCode, scanErrorMessage, type ScanResult } from '@/lib/scan';
 import type { StockUnit } from '@/lib/types';
 import { METHOD_LABEL, bottleProblem, type VaccineScheduleRow } from '@/lib/vaccine-schedule';
@@ -49,7 +49,7 @@ export default function ConfirmVaccineScreen() {
   const [bottles, setBottles] = useState<Bottle[]>([]);
   const [rows, setRows] = useState<ScanRow[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
   // Typed codes, for a label the camera can't read.
   const [typed, setTyped] = useState('');
   const [typedNote, setTypedNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -90,26 +90,25 @@ export default function ConfirmVaccineScreen() {
   };
 
   const submit = async () => {
-    setSubmitting(true);
     try {
-      await apiFetch(`/batch-vaccine-schedules/${id}/confirm`, {
-        method: 'POST',
-        body: JSON.stringify({
-          idempotency_key: key,
-          house_id,
-          bottles: bottles.map((b) => ({ stock_unit_id: b.id })),
-        }),
+      await run('Confirming…', 'Confirmed', async () => {
+        await apiFetch(`/batch-vaccine-schedules/${id}/confirm`, {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotency_key: key,
+            house_id,
+            bottles: bottles.map((b) => ({ stock_unit_id: b.id })),
+          }),
+        });
+        void settled().then(() => {
+          for (const queryKey of [['batch-vaccine-schedules', batch_id], ['vaccinations'], ['consumptions'], ['house-stock'], ['items']]) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        });
+        return true;
       });
-      void queryClient.invalidateQueries({ queryKey: ['batch-vaccine-schedules', batch_id] });
-      void queryClient.invalidateQueries({ queryKey: ['vaccinations'] });
-      void queryClient.invalidateQueries({ queryKey: ['consumptions'] });
-      void queryClient.invalidateQueries({ queryKey: ['house-stock'] });
-      void queryClient.invalidateQueries({ queryKey: ['items'] });
-      goBack();
     } catch (err) {
       ask("Couldn't confirm", err instanceof Error ? err.message : 'Something went wrong.');
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -141,7 +140,7 @@ export default function ConfirmVaccineScreen() {
         label: bottles.length ? `Confirm, ${count} used` : 'Scan a bottle first',
         onPress: review,
         disabled: !row || bottles.length === 0 || offline,
-        loading: submitting,
+        saving,
       }}
     >
       {scheduleQ.isPending ? (

@@ -12,9 +12,9 @@ import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { useSession } from '@/lib/session';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import type { Doctor } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 
 type TreatmentType = 'medication' | 'vaccination';
 
@@ -46,7 +46,7 @@ export default function TreatmentScreen() {
   const [cause, setCause] = useState('');
   const [doctor, setDoctor] = useState<Doctor | null>(null);
   const [remarks, setRemarks] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const flock = useResolvedBatch(house?.id);
   const { balance } = flock;
@@ -67,11 +67,10 @@ export default function TreatmentScreen() {
 
   const handleSubmit = async () => {
     if (!check() || !house || !balance || !employee) return;
-    setSubmitting(true);
-    try {
-      const endpoint = isVaccination ? '/vaccinations' : '/medications';
-      const nameField = isVaccination ? 'vaccine_name' : 'medicine_name';
-      const queued = await submit({
+    const endpoint = isVaccination ? '/vaccinations' : '/medications';
+    const nameField = isVaccination ? 'vaccine_name' : 'medicine_name';
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint,
         body: {
           batch_id: balance.batch_id,
@@ -82,11 +81,8 @@ export default function TreatmentScreen() {
           ...(remarks.trim() && { remarks: remarks.trim() }),
         },
         taskId: params.task_id,
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   return (
@@ -98,7 +94,7 @@ export default function TreatmentScreen() {
       submit={{
         label: isVaccination ? 'Record vaccination' : 'Record medication',
         onPress: handleSubmit,
-        loading: submitting,
+        saving,
       }}
     >
       {/* Switching preserves house and the shared fields — a worker who picked

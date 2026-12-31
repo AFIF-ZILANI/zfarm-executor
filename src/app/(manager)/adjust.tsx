@@ -19,9 +19,9 @@ import { useSession } from '@/lib/session';
 import { ask } from '@/lib/ask';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import type { Item, StockByLocation, Warehouse } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 import { humanise } from '@/lib/profile-format';
 import { formatBalance, formatStock, stockFigure } from '@/lib/stock-summary';
 
@@ -60,7 +60,7 @@ export default function AdjustScreen() {
   const [counted, setCounted] = useState('');
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { data: warehouses, isLoading: warehousesLoading, isError: warehousesFailed, refetch: refetchWarehouses } = useGetData<Paginated<Warehouse>>(
     '/warehouses?limit=100',
@@ -107,9 +107,8 @@ export default function AdjustScreen() {
 
   const doSubmit = async () => {
     if (!item || !locationId || !employee || !reason) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Reporting…', 'Reported', () =>
+      submit({
         endpoint: '/inventory-adjustments',
         body: {
           item_id: item.id,
@@ -122,11 +121,8 @@ export default function AdjustScreen() {
           reason: reason.trim(),
           ...(note.trim() && { note: note.trim() }),
         },
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const review = () => {
@@ -158,7 +154,7 @@ export default function AdjustScreen() {
         onPress: review,
         // The card says the record didn't load, with a retry.
         disabled: stockFailed,
-        loading: submitting,
+        saving,
       }}
     >
       <FormCard title="What and where">

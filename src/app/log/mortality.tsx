@@ -18,7 +18,7 @@ import { ask } from '@/lib/ask';
 import { useSession } from '@/lib/session';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
-import { goBack } from '@/lib/nav';
+import { useSave } from '@/lib/use-save';
 
 /** Warn past this share of the house's live birds. A fat-fingered 50 for 5 is
  *  the costly typo here, and this write decrements BatchHouseBalance for real.
@@ -38,11 +38,6 @@ const CAUSE_OPTIONS: { value: MortalityCause | 'UNKNOWN'; label: string }[] = [
 
 const WARN_RATIO = 0.02;
 
-/** Queuing is instant, so the spinner and the tick are held long enough to be seen. */
-const MIN_SPIN_MS = 600;
-const DONE_HOLD_MS = 700;
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** docs/layout/07-log-mortality.md. Count is focused on mount only when the
  *  house came prefilled; otherwise the house is picked first, so no keyboard
  *  over the picker. Warns but never blocks: a real mass-mortality
@@ -57,8 +52,7 @@ export default function MortalityScreen() {
   const [causeNote, setCauseNote] = useState('');
   const [cause, setCause] = useState<MortalityCause | 'UNKNOWN'>('UNKNOWN');
   const [pickedCase, setPickedCase] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
+  const { saving, run } = useSave();
 
   const flock = useResolvedBatch(house?.id);
   const { balance } = flock;
@@ -88,9 +82,8 @@ export default function MortalityScreen() {
 
   const doSubmit = async () => {
     if (!house || !balance || !employee) return;
-    setSubmitting(true);
-    try {
-      const [queued] = await Promise.all([submit({
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint: '/mortality-logs',
         body: {
           batch_id: balance.batch_id,
@@ -103,19 +96,12 @@ export default function MortalityScreen() {
           ...(diseaseCaseId && { disease_case_id: diseaseCaseId }),
         },
         taskId: params.task_id,
-      }), wait(MIN_SPIN_MS)]);
-      if (queued) {
-        setDone(true);
-        await wait(DONE_HOLD_MS);
-        goBack();
-      }
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const handleSubmit = () => {
-    if (submitting || done || !check()) return;
+    if (!check()) return;
     if (overThreshold) {
       ask(
         `Record ${countNum} death${countNum === 1 ? '' : 's'} in ${house?.name}?`,
@@ -137,16 +123,9 @@ export default function MortalityScreen() {
       attempt={attempt}
       dirty={!!count || !!causeNote || cause !== 'UNKNOWN'}
       submit={{
-        label: done
-          ? 'Recorded'
-          : submitting
-            ? 'Recording…'
-            : countNum === 1
-              ? 'Record death'
-              : 'Record deaths',
-        icon: done ? 'check' : undefined,
+        label: countNum === 1 ? 'Record death' : 'Record deaths',
         onPress: handleSubmit,
-        loading: submitting && !done,
+        saving,
       }}
     >
       <FormCard>

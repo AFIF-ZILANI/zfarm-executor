@@ -15,6 +15,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import { dayOfCycle, expectedCycleDays } from '@/lib/farm';
 import type { Batch, Item } from '@/lib/types';
@@ -72,7 +73,7 @@ export default function FeedingProgramScreen() {
   const [item, setItem] = useState<Item | null>(null);
   const [startDay, setStartDay] = useState('');
   const [endDay, setEndDay] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { data: existing } = useGetData<Paginated<FeedingProgramEntry>>(
     batch ? `/batch-feeding-programs?batch_id=${batch.id}&limit=100` : '',
@@ -98,32 +99,31 @@ export default function FeedingProgramScreen() {
 
   const handleSubmit = async () => {
     if (!check() || !batch || !feedType || !item) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
-        endpoint: '/batch-feeding-programs',
-        body: {
-          batch_id: batch.id,
-          feed_type: feedType,
-          item_id: item.id,
-          start_day: startNum,
-          ...(endNum !== null && { end_day: endNum }),
-        },
-      });
-      // Stays on the screen to add the next phase — but only clears the fields
-      // once the write is actually queued, so a failure doesn't wipe what the
-      // manager just typed.
-      if (queued) {
+    await run(
+      'Adding…',
+      'Added',
+      () =>
+        submit({
+          endpoint: '/batch-feeding-programs',
+          body: {
+            batch_id: batch.id,
+            feed_type: feedType,
+            item_id: item.id,
+            start_day: startNum,
+            ...(endNum !== null && { end_day: endNum }),
+          },
+        }),
+      // Stays on the screen to add the next phase, and only clears the fields once the write is queued, so a
+      // failure doesn't wipe what the manager just typed.
+      () => {
         // The emptied form is a new phase, not one with mistakes.
         reset();
         setFeedType(null);
         setItem(null);
         setStartDay('');
         setEndDay('');
-      }
-    } finally {
-      setSubmitting(false);
-    }
+      },
+    );
   };
 
   return (
@@ -134,7 +134,7 @@ export default function FeedingProgramScreen() {
       submit={{
         label: 'Add phase',
         onPress: handleSubmit,
-        loading: submitting,
+        saving,
       }}
     >
       <FormCard>

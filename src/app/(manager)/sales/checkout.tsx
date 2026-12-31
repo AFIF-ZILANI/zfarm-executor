@@ -141,7 +141,8 @@ export default function CheckoutScreen() {
       title="Checkout"
       attempt={attempt}
       submit={{
-        label: later ? 'Save sale, price later' : `Save sale, ${formatMoney(totals.total)}`,
+        // The receipt that follows is the "saved".
+        label: saving ? 'Saving…' : later ? 'Save sale, price later' : `Save sale, ${formatMoney(totals.total)}`,
         onPress: () => void save(),
         disabled: !basket.save_key,
         loading: saving,

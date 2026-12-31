@@ -18,6 +18,7 @@ import { useSession } from '@/lib/session';
 import { can } from '@/lib/permissions';
 import { humanise } from '@/lib/profile-format';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { routeForTaskType } from '@/lib/task-forms';
 import { dueLabel } from '@/lib/tasks-view';
 import { formatTime } from '@/lib/format';
@@ -39,7 +40,7 @@ export default function TaskDetailScreen() {
   const submit = useQueuedSubmit();
 
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
   // Read once at mount. Calling new Date() during render is impure (the
   // React Compiler rejects it), and the overdue line doesn't need to tick.
   const [now] = useState(() => new Date());
@@ -95,16 +96,12 @@ export default function TaskDetailScreen() {
   };
 
   const markDone = async () => {
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Saving…', 'Done', () =>
+      submit({
         endpoint: `/task-assignments/${task.id}/complete`,
         body: note.trim() ? { completion_note: note.trim() } : {},
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const confirmCancel = () => {
@@ -113,15 +110,10 @@ export default function TaskDetailScreen() {
       {
         text: 'Cancel task',
         style: 'destructive',
-        onPress: async () => {
-          setSubmitting(true);
-          try {
-            const queued = await submit({ endpoint: `/task-assignments/${task.id}/cancel`, body: {} });
-            if (queued) goBack();
-          } finally {
-            setSubmitting(false);
-          }
-        },
+        onPress: () =>
+          void run('Cancelling…', 'Cancelled', () =>
+            submit({ endpoint: `/task-assignments/${task.id}/cancel`, body: {} }),
+          ),
       },
     ]);
   };
@@ -166,7 +158,7 @@ export default function TaskDetailScreen() {
           ? {
               label: formRoute ? 'Open form' : 'Mark done',
               onPress: formRoute ? openForm : markDone,
-              loading: submitting,
+              saving,
               secondary: isManager ? { label: 'Cancel task', onPress: confirmCancel } : undefined,
             }
           : undefined

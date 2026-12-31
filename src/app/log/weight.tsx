@@ -10,7 +10,7 @@ import { TextField } from '@/components/ui/text-field';
 import { useSession } from '@/lib/session';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
-import { goBack } from '@/lib/nav';
+import { useSave } from '@/lib/use-save';
 
 /** docs/layout/09-log-weight.md. The server enforces one sample per
  *  (batch, house, day) — the server files the sample under the farm day of
@@ -29,7 +29,7 @@ export default function WeightScreen() {
   const [averageWeight, setAverageWeight] = useState('');
   const [sampleSize, setSampleSize] = useState('');
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { balance } = useResolvedBatch(house?.id);
   const avgNum = Number(averageWeight);
@@ -45,9 +45,8 @@ export default function WeightScreen() {
     // Captured at tap time: an offline submit keeps the day it was weighed, not the day it syncs.
     const weighedAt = new Date().toISOString();
 
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint: '/weight-records',
         body: {
           house_id: house.id,
@@ -59,11 +58,8 @@ export default function WeightScreen() {
           ...(balance && { batch_id: balance.batch_id }),
         },
         taskId: params.task_id,
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   return (
@@ -75,7 +71,7 @@ export default function WeightScreen() {
       submit={{
         label: avgNum > 0 ? `Record ${avgNum.toLocaleString()} g average` : 'Record weight',
         onPress: handleSubmit,
-        loading: submitting,
+        saving,
       }}
     >
       <FormCard>

@@ -18,10 +18,10 @@ import { ask } from '@/lib/ask';
 import { isTooMuch, moveProblems, placeKey, route, type Place } from '@/lib/move-stock';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import { allOf, bagSize, formatBalance, formatStock, usableUnits, type StockRow } from '@/lib/stock-summary';
 import type { Item, Warehouse } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 
 /**
  * Uncoded stock (feed, husk, supplies) moved by quantity: warehouse -> house, house -> house,
@@ -44,7 +44,7 @@ export default function MoveStockScreen() {
   const [quantity, setQuantity] = useState('');
   const [unitCode, setUnitCode] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const warehouses = useGetData<Paginated<Warehouse>>('/warehouses?limit=100', ['warehouses']);
   const houses = useHouseOptions();
@@ -111,9 +111,8 @@ export default function MoveStockScreen() {
 
   const move = async (entered: string, unitUsed: string) => {
     if (!item || !source || !dest) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Moving…', 'Moved', () =>
+      submit({
         endpoint: '/stock-transfers',
         body: {
           item_id: item.id,
@@ -125,11 +124,8 @@ export default function MoveStockScreen() {
           unit: unitUsed,
           ...(note.trim() && { note: note.trim() }),
         },
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const confirm = (what: string, entered: string, unitUsed: string, base: number) =>
@@ -196,7 +192,7 @@ export default function MoveStockScreen() {
       title="Move supplies"
       dirty={!!item || !!quantity || !!note}
       attempt={attempt}
-      submit={{ label: baseQty > 0 && item ? `Move ${amount}` : 'Move', onPress: review, loading: submitting }}
+      submit={{ label: baseQty > 0 && item ? `Move ${amount}` : 'Move', onPress: review, saving }}
     >
       <FormCard>
         <ItemPicker

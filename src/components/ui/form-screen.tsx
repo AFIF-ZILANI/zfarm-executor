@@ -122,6 +122,11 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
   }, [attempt]);
 
   const close = () => {
+    // Already being saved: "Nothing has been saved" would be wrong. Still a way out if a request hangs offline.
+    if (submit?.saving) {
+      goBack();
+      return;
+    }
     if (onLeave) {
       onLeave();
       return;

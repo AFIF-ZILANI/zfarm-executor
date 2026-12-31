@@ -10,6 +10,7 @@ import { AppText } from '@/components/ui/text';
 import type { IconName } from '@/components/ui/icon';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import type { Saving } from '@/lib/use-save';
 
 export type SubmitBarProps = {
   /** Carries the value it will write, e.g. "Record 12 deaths" — the button
@@ -19,6 +20,8 @@ export type SubmitBarProps = {
   disabled?: boolean;
   loading?: boolean;
   icon?: IconName;
+  /** From useSave: takes over the button with "Saving…", then a tick. */
+  saving?: Saving;
   /** A ghost action *above* the primary, never beside it — a mis-tap on a
    *  2-up bar is exactly the error being guarded against. */
   secondary?: { label: string; onPress: () => void; destructive?: boolean };
@@ -74,22 +77,23 @@ export function WithSubmitBar({
   );
 }
 
-function SubmitBar({ label, onPress, disabled, loading, icon, secondary, reason, destructive }: SubmitBarProps) {
+function SubmitBar({ label, onPress, disabled, loading, icon, saving, secondary, reason, destructive }: SubmitBarProps) {
   return (
     <Glass tone="panel" radius={Radius.sheet} style={styles.panel}>
-      {secondary ? <Button variant="ghost" label={secondary.label} onPress={secondary.onPress} block /> : null}
-      {disabled && !loading && reason ? (
+      {secondary ? <Button variant="ghost" label={secondary.label} onPress={secondary.onPress} disabled={!!saving} block /> : null}
+      {disabled && !loading && !saving && reason ? (
         <AppText variant="caption" color="menuLabel" style={styles.reason}>
           {reason}
         </AppText>
       ) : null}
       <Button
         variant={destructive ? 'destructive' : 'primary'}
-        label={label}
-        onPress={onPress}
-        disabled={disabled}
-        loading={loading}
-        icon={icon}
+        label={saving?.label ?? label}
+        // Not `disabled` while the tick shows: that would grey it.
+        onPress={saving ? () => {} : onPress}
+        disabled={disabled && !saving}
+        loading={saving ? !saving.done : loading}
+        icon={saving?.done ? 'check' : icon}
       />
     </Glass>
   );

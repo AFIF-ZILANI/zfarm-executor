@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Platform, StyleSheet, ToastAndroid, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -19,7 +19,7 @@ import { TextField } from '@/components/ui/text-field';
 import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
 import { ApiError, apiFetch, useGetData, type Paginated } from '@/lib/api';
-import { goBack } from '@/lib/nav';
+import { settled, useSave } from '@/lib/use-save';
 import { humanise } from '@/lib/profile-format';
 import { formatBalance, unitName, usableUnits } from '@/lib/stock-summary';
 import type { Item, StockUnit } from '@/lib/types';
@@ -100,7 +100,7 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
   const [reason, setReason] = useState('');
   // Removing needs only the reason, so it doesn't go through the Save checks.
   const [reasonMissing, setReasonMissing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { saving, run } = useSave();
   const [error, setError] = useState<string | null>(null);
 
   // Read once: `new Date()` during render is impure. The day picks are the record's day and the last few.
@@ -163,26 +163,27 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
     setShownFor(formKey);
   };
 
-  const finish = async (path: string, init: RequestInit, done: string) => {
-    setBusy(true);
+  const finish = async (path: string, init: RequestInit, doing: string, done: string) => {
     setError(null);
     try {
-      await apiFetch(path, init);
-      // A fix moves stock, batch cost, bottle status and the vaccine schedule: refetch everything shown.
-      queryClient.removeQueries({ queryKey: ['consumptions', c.id] });
-      await queryClient.invalidateQueries();
-      if (Platform.OS === 'android') ToastAndroid.show(done, ToastAndroid.SHORT);
-      goBack();
+      await run(doing, done, async () => {
+        await apiFetch(path, init);
+        // A fix moves stock, batch cost, bottle status and the vaccine schedule: refetch everything shown, once
+        // this form is gone.
+        void settled().then(() => {
+          queryClient.removeQueries({ queryKey: ['consumptions', c.id] });
+          return queryClient.invalidateQueries();
+        });
+        return true;
+      });
     } catch (e) {
       showError(e instanceof ApiError && e.status === 0 ? "You're offline. Fixing needs a connection." : (e as Error).message);
-    } finally {
-      setBusy(false);
     }
   };
 
   const save = () => {
     if (!check()) return;
-    void finish(`/consumptions/${c.id}`, { method: 'PATCH', body: JSON.stringify({ ...body, reason: reason.trim() }) }, 'Usage fixed');
+    void finish(`/consumptions/${c.id}`, { method: 'PATCH', body: JSON.stringify({ ...body, reason: reason.trim() }) }, 'Saving…', 'Fixed');
   };
 
   const links = [
@@ -203,7 +204,7 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
           text: 'Remove',
           style: 'destructive',
           onPress: () =>
-            void finish(`/consumptions/${c.id}/remove`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) }, 'Usage removed'),
+            void finish(`/consumptions/${c.id}/remove`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) }, 'Removing…', 'Removed'),
         },
       ],
     );
@@ -219,7 +220,7 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
         label: 'Save fix',
         onPress: save,
         disabled: closed,
-        loading: busy,
+        saving,
         secondary: closed ? undefined : { label: 'Remove this usage', onPress: remove },
       }}
     >

@@ -1,9 +1,7 @@
-import { Platform, ToastAndroid } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { useQueryClient } from '@tanstack/react-query';
-import { enqueue } from '@/lib/outbox';
-import { triggerFlush } from '@/lib/use-outbox';
+import { enqueue, flush } from '@/lib/outbox';
 import { ask } from '@/lib/ask';
+import { settled } from '@/lib/use-save';
 
 export type QueuedSubmitInput = {
   endpoint: string;
@@ -46,13 +44,8 @@ export function useQueuedSubmit() {
       return false;
     }
 
-    // Every form used to just close, so nobody could tell the save worked. One buzz and one line, here in
-    // the one write path, confirms it for every form. "Saved" is true the moment it's queued; the sync
-    // banner says whether it has reached the server yet. ponytail: Android-only toast (the app ships for Android); iOS gets the buzz only.
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    if (Platform.OS === 'android') ToastAndroid.show('Saved', ToastAndroid.SHORT);
-
-    void triggerFlush(queryClient);
+    // Sent now; what is on screen refreshes once the form has shown its tick and closed (useSave).
+    void Promise.all([flush(), settled()]).then(() => queryClient.invalidateQueries());
     return true;
   };
 }

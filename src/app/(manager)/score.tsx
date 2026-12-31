@@ -16,13 +16,13 @@ import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { monthRange } from '@/lib/farm';
 import { formatSignedPoints } from '@/lib/format';
 import { humanise } from '@/lib/profile-format';
 import { useGetData, type Paginated } from '@/lib/api';
 import { POSITIVE_CRITERIA, NEGATIVE_CRITERIA, needsAdminPaperwork, pointsFor, type Criterion } from '@/lib/criteria';
 import type { ScoreEntry } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 
 /**
  * docs/layout/14-rate-employee.md — fifteen seconds is the design constraint,
@@ -49,7 +49,7 @@ export default function ScoreScreen() {
   const [kind, setKind] = useState<Kind>('good');
   const [criterion, setCriterion] = useState<Criterion | null>(null);
   const [reason, setReason] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { from, to } = monthRange(new Date());
   const { data: scores } = useGetData<Paginated<ScoreEntry>>(
@@ -71,9 +71,8 @@ export default function ScoreScreen() {
     // would dead-letter for a reason the manager can't see.
     if (!check() || !employee || !criterion || !actor || needsAdminPaperwork(criterion, points)) return;
 
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint: '/performance-score-entries',
         body: {
           employee_id: employee.id,
@@ -82,11 +81,8 @@ export default function ScoreScreen() {
           // The day it happened: the server needs it to know which month's pay the points land in.
           incident_date: new Date().toISOString(),
         },
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   // Switching kind drops a choice from the other list: a "+3" must not stay selected under "Problem".
@@ -111,7 +107,7 @@ export default function ScoreScreen() {
       submit={{
         label: criterion ? `Record ${formatSignedPoints(points)} points` : 'Record points',
         onPress: handleSubmit,
-        loading: submitting,
+        saving,
       }}
     >
       {/* Always shown, even when deep-linked: a manager committing points to

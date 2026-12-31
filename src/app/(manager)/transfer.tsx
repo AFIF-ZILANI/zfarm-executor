@@ -15,9 +15,9 @@ import { StockChange, changeRow } from '@/components/stock-change';
 import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import type { Batch, BatchHouseBalance, House } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 import { ask } from '@/lib/ask';
 import { useProblems } from '@/lib/use-problems';
 
@@ -48,7 +48,7 @@ export default function TransferScreen() {
   const [toHouse, setToHouse] = useState<House | null>(null);
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState<Reason>('TRANSFER');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { data: balances, isLoading: balancesLoading, isError: balancesFailed, refetch: refetchBalances } = useGetData<Paginated<BatchHouseBalance>>(
     batch ? `/batch-house-balances?batch_id=${batch.id}&limit=100` : '',
@@ -86,9 +86,9 @@ export default function TransferScreen() {
 
   const doSubmit = async (moved: number) => {
     if (!batch || !fromBalance || !toHouse || !employee) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    const correcting = reason === 'ADJUSTMENT';
+    await run(correcting ? 'Recording…' : 'Moving…', correcting ? 'Recorded' : 'Moved', () =>
+      submit({
         endpoint: '/batch-house-allocations',
         body: {
           batch_id: batch.id,
@@ -97,11 +97,8 @@ export default function TransferScreen() {
           quantity: moved,
           reason,
         },
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const confirm = (moved: number) => {
@@ -135,7 +132,7 @@ export default function TransferScreen() {
         onPress: () => {
           if (check()) confirm(quantityNum);
         },
-        loading: submitting,
+        saving,
       }}
     >
       <View style={styles.group}>

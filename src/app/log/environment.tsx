@@ -10,7 +10,7 @@ import { PillSelect } from '@/components/ui/pill-select';
 import { useSession } from '@/lib/session';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
-import { goBack } from '@/lib/nav';
+import { useSave } from '@/lib/use-save';
 
 type TimePeriod = 'MORNING' | 'NOON' | 'AFTERNOON' | 'EVENING' | 'NIGHT' | 'MIDNIGHT' | 'LATENIGHT';
 
@@ -75,7 +75,7 @@ export default function EnvironmentScreen() {
   const [timePeriod, setTimePeriod] = useState<TimePeriod>(() =>
     defaultTimePeriod(new Date().getHours()),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const flock = useResolvedBatch(house?.id);
   const { balance } = flock;
@@ -93,9 +93,8 @@ export default function EnvironmentScreen() {
 
   const handleSubmit = async () => {
     if (!check() || !house || !balance || !employee) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint: '/environment-records',
         body: {
           batch_id: balance.batch_id,
@@ -108,11 +107,8 @@ export default function EnvironmentScreen() {
           time_period: timePeriod,
         },
         taskId: params.task_id,
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const filled = values.filter((v) => v.trim() !== '').length;
@@ -126,7 +122,7 @@ export default function EnvironmentScreen() {
       submit={{
         label: 'Record readings',
         onPress: handleSubmit,
-        loading: submitting,
+        saving,
       }}
     >
       <FormCard>

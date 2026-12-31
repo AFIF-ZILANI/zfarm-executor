@@ -18,6 +18,7 @@ import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
 import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import { isPastDue } from '@/lib/due-date';
 import { formatTime } from '@/lib/format';
@@ -25,7 +26,6 @@ import { humanise } from '@/lib/profile-format';
 import { routeForTaskType } from '@/lib/task-forms';
 import { dueLabel } from '@/lib/tasks-view';
 import type { House, Task } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 
 type Location = 'house' | 'other';
 
@@ -60,7 +60,7 @@ export default function AssignScreen() {
   const [locationNote, setLocationNote] = useState('');
   const [dueAt, setDueAt] = useState(defaultDue);
   const [duePast, setDuePast] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { data: tasks, isLoading: tasksLoading, isError: tasksFailed, refetch: refetchTasks } = useGetData<Paginated<Task>>(
     '/tasks?active=true&limit=100',
@@ -97,9 +97,8 @@ export default function AssignScreen() {
       setDuePast(true);
       return;
     }
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Assigning…', 'Assigned', () =>
+      submit({
         endpoint: '/task-assignments',
         body: {
           employee_id: employee.id,
@@ -111,11 +110,8 @@ export default function AssignScreen() {
             ? { house_id: house!.id }
             : { location_note: locationNote.trim() }),
         },
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const switchLocation = (next: Location) => {
@@ -136,7 +132,7 @@ export default function AssignScreen() {
       submit={{
         label: employee ? `Assign to ${shortName(employee.profile.name)}` : 'Assign task',
         onPress: handleSubmit,
-        loading: submitting,
+        saving,
       }}
     >
       {/* Always shown, even when we arrive from someone's page: the manager can see who it is for, and change it. */}
