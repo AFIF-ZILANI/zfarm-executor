@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { FormScreen } from '@/components/ui/form-screen';
-import { Card } from '@/components/ui/card';
+import { FormCard } from '@/components/ui/form-card';
 import { Button } from '@/components/ui/button';
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
 import { Icon } from '@/components/ui/icon';
@@ -134,7 +134,7 @@ export default function ConfirmVaccineScreen() {
   return (
     <FormScreen
       title="Confirm vaccine"
-      hint={row ? [row.purposeRef.label, houseName, `Day ${row.day}`, row.method ? METHOD_LABEL[row.method] : null].filter(Boolean).join(' · ') : undefined}
+      hint={row ? [row.purposeRef.label, houseName, `Day ${row.day}`, row.method ? METHOD_LABEL[row.method] : null].filter(Boolean).join(', ') : undefined}
       dirty={bottles.length > 0}
       submit={{
         label: bottles.length ? `Confirm · ${count} used` : 'Scan a bottle first',
@@ -146,18 +146,18 @@ export default function ConfirmVaccineScreen() {
       {scheduleQ.isPending ? (
         <Skeleton height={160} />
       ) : scheduleQ.isError && !scheduleQ.data ? (
-        <Card>
+        <FormCard>
           <LoadFailed what="the vaccine schedule" onRetry={() => void scheduleQ.refetch()} />
-        </Card>
+        </FormCard>
       ) : !row ? (
-        <Card>
+        <FormCard>
           <EmptyState compact icon="alert-circle" tint="surfaceAlt" title="This vaccine isn't on the schedule any more." />
-        </Card>
+        </FormCard>
       ) : (
         <>
           {offline ? <OfflineNote what="Confirming a vaccine" /> : null}
 
-          <Card rows eyebrow="Bottles used" note={bottles.length ? String(bottles.length) : undefined}>
+          <FormCard title="Bottles used" hint={bottles.length ? count : undefined}>
             {bottles.length === 0 ? (
               <EmptyState
                 compact
@@ -167,14 +167,14 @@ export default function ConfirmVaccineScreen() {
                 body="Scan each bottle you used. Each one is recorded as used up."
               />
             ) : (
-              byProduct.map((p, gi) => (
-                <View key={p.name} style={[styles.group, gi > 0 && { borderTopColor: theme.line, borderTopWidth: 1 }]}>
-                  <AppText variant="bodyStrong" numberOfLines={2} style={styles.product}>
+              byProduct.map((p) => (
+                <View key={p.name}>
+                  <AppText variant="bodyStrong" numberOfLines={2}>
                     {p.name}
                   </AppText>
                   {p.codes.map((b) => (
-                    <View key={b.id} style={[styles.code, { borderTopColor: theme.line }]}>
-                      <AppText variant="data" style={styles.flex}>
+                    <View key={b.id} style={styles.code}>
+                      <AppText variant="body" color="muted" style={styles.flex}>
                         {b.label}
                       </AppText>
                       <Pressable
@@ -191,7 +191,7 @@ export default function ConfirmVaccineScreen() {
                 </View>
               ))
             )}
-          </Card>
+          </FormCard>
 
           {offline ? null : (
             <View style={styles.actions}>
@@ -203,7 +203,7 @@ export default function ConfirmVaccineScreen() {
                 block
               />
               {typing ? (
-                <Card style={styles.typed}>
+                <FormCard>
                   <TextField
                     label="Bottle code"
                     value={typed}
@@ -222,9 +222,9 @@ export default function ConfirmVaccineScreen() {
                     </AppText>
                   ) : null}
                   <Button variant="secondary" label="Add bottle" disabled={!typed.trim()} onPress={() => void addTyped()} block />
-                </Card>
+                </FormCard>
               ) : (
-                <Button variant="ghost" label="Type a code instead" onPress={() => setTyping(true)} />
+                <Button variant="ghost" label="Type a code instead" onPress={() => setTyping(true)} block />
               )}
             </View>
           )}
@@ -247,17 +247,15 @@ export default function ConfirmVaccineScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  group: { paddingTop: Spacing.md },
-  product: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.sm },
-  code: {
-    flexDirection: 'row',
+  code: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
+  // Pulled out so the cross lines up with the card's own edge.
+  remove: {
+    width: 48,
+    height: 48,
+    marginRight: -Spacing.md,
     alignItems: 'center',
-    minHeight: 48,
-    paddingLeft: Spacing.lg,
-    paddingRight: Spacing.xs,
-    borderTopWidth: 1,
+    justifyContent: 'center',
+    borderRadius: Radius.control,
   },
-  remove: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.control },
   actions: { gap: Spacing.sm },
-  typed: { gap: Spacing.md },
 });

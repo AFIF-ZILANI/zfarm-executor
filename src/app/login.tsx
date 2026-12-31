@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { AuthNotice, AuthShell } from '@/components/auth-shell';
 import { Button } from '@/components/ui/button';
 import { TextField, type TextFieldRef } from '@/components/ui/text-field';
 import { AppText } from '@/components/ui/text';
-import { Spacing } from '@/constants/theme';
 import { ApiError } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
@@ -60,70 +59,64 @@ export default function LoginScreen() {
         </AppText>
       }
     >
-      <View style={styles.form}>
-        {problem?.kind === 'unreachable' ? (
-          <AuthNotice tone="critical" icon="wifi-off">
-            {"Can't reach the server. Check your internet connection and try again."}
-          </AuthNotice>
-        ) : problem?.kind === 'rejected' ? (
-          <AuthNotice tone="critical" icon="alert-circle">
-            {problem.message}
-          </AuthNotice>
-        ) : expired ? (
-          <AuthNotice tone="warning" icon="clock">
-            {"You were signed out. Sign in again: anything you recorded and haven't synced is still on this phone."}
-          </AuthNotice>
-        ) : null}
+      {problem?.kind === 'unreachable' ? (
+        <AuthNotice tone="critical" icon="wifi-off">
+          {"Can't reach the server. Check your internet connection and try again."}
+        </AuthNotice>
+      ) : problem?.kind === 'rejected' ? (
+        <AuthNotice tone="critical" icon="alert-circle">
+          {problem.message}
+        </AuthNotice>
+      ) : expired ? (
+        <AuthNotice tone="warning" icon="clock">
+          {"You were signed out. Sign in again: anything you recorded and haven't synced is still on this phone."}
+        </AuthNotice>
+      ) : null}
 
-        <TextField
-          label="Email"
-          value={email}
-          onChangeText={(v) => {
-            setEmail(v);
-            setProblem(null);
-          }}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="username"
-          textContentType="username"
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => passwordRef.current?.focus()}
-          error={
-            tried && emailMissing
-              ? 'Enter your email.'
-              : problem?.kind === 'bad-email'
-                ? "That isn't a full email address. Check it and try again."
-                : undefined
-          }
-        />
-        <TextField
-          ref={passwordRef}
-          label="Password"
-          value={password}
-          onChangeText={(v) => {
-            setPassword(v);
-            setProblem(null);
-          }}
-          secureTextEntry
-          autoCapitalize="none"
-          autoComplete="current-password"
-          textContentType="password"
-          returnKeyType="go"
-          onSubmitEditing={() => void submit()}
-          error={tried && passwordMissing ? 'Enter your password.' : undefined}
-        />
-        <View style={styles.action}>
-          <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} loading={busy} />
-        </View>
-      </View>
+      <TextField
+        label="Email"
+        value={email}
+        onChangeText={(v) => {
+          setEmail(v);
+          setProblem(null);
+        }}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="username"
+        textContentType="username"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        error={
+          tried && emailMissing
+            ? 'Enter your email.'
+            : problem?.kind === 'bad-email'
+              ? "That isn't a full email address. Check it and try again."
+              : undefined
+        }
+      />
+      <TextField
+        ref={passwordRef}
+        label="Password"
+        value={password}
+        onChangeText={(v) => {
+          setPassword(v);
+          setProblem(null);
+        }}
+        secureTextEntry
+        autoCapitalize="none"
+        autoComplete="current-password"
+        textContentType="password"
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
+        error={tried && passwordMissing ? 'Enter your password.' : undefined}
+      />
+      <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} loading={busy} />
     </AuthShell>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { gap: Spacing.lg },
-  action: { marginTop: Spacing.sm },
   centre: { textAlign: 'center' },
 });

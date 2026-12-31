@@ -1,17 +1,17 @@
-import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+/** @jsxImportSource nativewind */
+import { Fragment, useState, type ReactNode } from 'react';
+import { Alert, Text, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Icon } from '@/components/ui/icon';
-import { AppText } from '@/components/ui/text';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import { Divider, HeroFigure, HeroRule, ListCard, Page, RowIcon, SectionHead, StateCard } from '@/components/ui/page';
+import { WithSubmitBar } from '@/components/ui/submit-bar';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { formatRelative } from '@/lib/format';
+import { goBack } from '@/lib/nav';
 import { discardDeadLetter, retryDeadLetter, type OutboxRow } from '@/lib/outbox';
 import { describeOutboxRow, plainReason } from '@/lib/outbox-describe';
 import { useSession } from '@/lib/session';
@@ -24,7 +24,6 @@ export default function SyncCenterScreen() {
   // So queued feed moves and draws read in bags; an item the cache doesn't know just shows its unit.
   const { data: itemsPage } = useGetAllPages<Item>('/items?is_active=true', ['items', 'active']);
   const items = itemsPage?.results ?? [];
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const { signedIn } = useSession();
   const { data: summary } = useOutboxSummary();
@@ -37,7 +36,7 @@ export default function SyncCenterScreen() {
 
   const failed = rows?.failed ?? [];
   const pending = rows?.pending ?? [];
-  const lastSynced = summary?.lastSyncedAt ? formatRelative(new Date(summary.lastSyncedAt)) : 'Not yet';
+  const lastSynced = summary?.lastSyncedAt ? `Last upload ${formatRelative(new Date(summary.lastSyncedAt))}` : 'No uploads yet';
 
   const syncNow = async () => {
     setSyncing(true);
@@ -80,106 +79,112 @@ export default function SyncCenterScreen() {
     ]);
   };
 
-  return (
-    <Screen>
-      <Header title="Sync center" leading="back" />
-      <AppText variant="caption" color="muted">
-        Last synced: {lastSynced}
-      </AppText>
-
-      {rows && failed.length === 0 && pending.length === 0 ? (
-        <View style={styles.empty}>
-          <EmptyState
-            icon="check-circle"
-            tint="tintGreen"
-            title="Everything is sent."
-            body="Nothing is waiting on this phone."
-          />
+  const hero = (
+    <>
+      <HeroTitle title="Sync center" subtitle={lastSynced} leading="back" onLeave={goBack} />
+      <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+        <View className="flex-row">
+          <HeroFigure value={rows ? String(pending.length) : '–'} label="Waiting to send" />
+          <HeroRule />
+          <HeroFigure value={rows ? String(failed.length) : '–'} label="Couldn't send" />
         </View>
-      ) : null}
+      </Glass>
+    </>
+  );
 
-      {failed.length > 0 ? (
-        <Card eyebrow="Couldn't send" note={String(failed.length)} style={styles.card}>
-          {failed.map((row, i) => {
-            const { title, detail } = describeOutboxRow(row, items);
-            return (
-              <View key={row.key} style={[styles.item, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}>
-                <View style={styles.head}>
-                  <Icon name="alert-circle" size={20} color="critical" />
-                  <View style={styles.flex}>
-                    <AppText variant="bodyStrong">{title}</AppText>
-                    {detail ? (
-                      <AppText variant="body" color="inkSoft">
-                        {detail}
-                      </AppText>
-                    ) : null}
-                    <AppText variant="caption" color="muted">
-                      Recorded {formatRelative(new Date(row.created_at))}
-                    </AppText>
-                  </View>
-                </View>
-                <AppText variant="caption" color="critical">
-                  {plainReason(row.last_error)}
-                </AppText>
-                <View style={styles.actions}>
-                  <View style={styles.flex}>
-                    <Button
-                      variant="secondary"
-                      label="Retry"
-                      icon="rotate-cw"
-                      onPress={() => void retry(row)}
-                      loading={busyKey === row.key}
-                      block
-                    />
-                  </View>
-                  <View style={styles.flex}>
-                    <Button variant="secondary" label="Discard" onPress={() => discard(row)} disabled={busyKey === row.key} block />
-                  </View>
-                </View>
-              </View>
-            );
-          })}
-        </Card>
-      ) : null}
+  return (
+    <WithSubmitBar
+      bar={
+        pending.length > 0
+          ? { label: 'Sync now', icon: 'refresh-cw', onPress: () => void syncNow(), loading: syncing }
+          : undefined
+      }
+    >
+      <Page hero={hero}>
+        {rows && failed.length === 0 && pending.length === 0 ? (
+          <StateCard>
+            <EmptyState
+              compact
+              icon="check-circle"
+              tint="tintGreen"
+              title="Everything is sent."
+              body="Nothing is waiting on this phone."
+            />
+          </StateCard>
+        ) : null}
 
-      {pending.length > 0 ? (
-        <Card eyebrow="Waiting to send" note={String(pending.length)} style={styles.card}>
-          {pending.map((row, i) => {
-            const { title, detail } = describeOutboxRow(row, items);
-            return (
-              <View key={row.key} style={[styles.item, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}>
-                <View style={styles.head}>
-                  <Icon name="clock" size={20} color="warning" />
-                  <View style={styles.flex}>
-                    <AppText variant="bodyStrong">{title}</AppText>
-                    {detail ? (
-                      <AppText variant="body" color="inkSoft">
-                        {detail}
-                      </AppText>
-                    ) : null}
-                    <AppText variant="caption" color="muted">
-                      Recorded {formatRelative(new Date(row.created_at))} · sends when you&apos;re online
-                    </AppText>
+        {failed.length > 0 ? (
+          <>
+            <SectionHead title="Couldn't send" note={String(failed.length)} />
+            <ListCard>
+              {failed.map((row, i) => (
+                <Fragment key={row.key}>
+                  {i > 0 ? <Divider /> : null}
+                  <RecordRow row={row} items={items} tone="critical">
+                    <Text className="font-body text-caption text-error">{plainReason(row.last_error)}</Text>
+                  </RecordRow>
+                  <View className="flex-row gap-2 px-4 pb-4">
+                    <View className="flex-1">
+                      <Button variant="ghost" label="Discard" onPress={() => discard(row)} disabled={busyKey === row.key} block />
+                    </View>
+                    <View className="flex-1">
+                      <Button
+                        variant="secondary"
+                        label="Retry"
+                        icon="rotate-cw"
+                        onPress={() => void retry(row)}
+                        loading={busyKey === row.key}
+                        block
+                      />
+                    </View>
                   </View>
-                </View>
-              </View>
-            );
-          })}
-          <View style={styles.syncNow}>
-            <Button variant="secondary" label="Sync now" icon="refresh-cw" onPress={() => void syncNow()} loading={syncing} block />
-          </View>
-        </Card>
-      ) : null}
-    </Screen>
+                </Fragment>
+              ))}
+            </ListCard>
+          </>
+        ) : null}
+
+        {pending.length > 0 ? (
+          <>
+            <SectionHead title="Waiting to send" note={String(pending.length)} />
+            <ListCard>
+              {pending.map((row, i) => (
+                <Fragment key={row.key}>
+                  {i > 0 ? <Divider /> : null}
+                  <RecordRow row={row} items={items} tone="warning" />
+                </Fragment>
+              ))}
+            </ListCard>
+            <Text className="mt-4 font-body text-caption text-muted">These send by themselves when you&apos;re online.</Text>
+          </>
+        ) : null}
+      </Page>
+    </WithSubmitBar>
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { marginTop: Spacing.md },
-  empty: { marginTop: Spacing.md },
-  item: { gap: Spacing.sm, paddingVertical: Spacing.md },
-  head: { flexDirection: 'row', gap: Spacing.md },
-  actions: { flexDirection: 'row', gap: Spacing.md },
-  syncNow: { marginTop: Spacing.sm },
-});
+/** One record still on this phone: what it is, when it was made, and (as `children`) why it was refused. */
+function RecordRow({
+  row,
+  items,
+  tone,
+  children,
+}: {
+  row: OutboxRow;
+  items: Item[];
+  tone: 'critical' | 'warning';
+  children?: ReactNode;
+}) {
+  const { title, detail } = describeOutboxRow(row, items);
+  return (
+    <View className="flex-row gap-4 p-4">
+      <RowIcon icon={tone === 'critical' ? 'alert-circle' : 'clock'} tone={tone} />
+      <View className="flex-1">
+        <Text className="font-body-medium text-body text-ink">{title}</Text>
+        {detail ? <Text className="font-body text-caption text-ink">{detail}</Text> : null}
+        <Text className="font-body text-caption text-muted">Recorded {formatRelative(new Date(row.created_at))}</Text>
+        {children}
+      </View>
+    </View>
+  );
+}

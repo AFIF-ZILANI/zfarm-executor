@@ -128,7 +128,7 @@ export default function RootLayout() {
 function RootStack() {
   useOutboxTriggers();
 
-  // Every screen draws its own 56dp <Header> (docs/layout/00-app-shell.md), so
+  // Every screen draws its own blue header (Page or FormScreen), so
   // the navigator's header is off everywhere — left on, it stacks a second bar
   // above each screen titled with the raw route name.
   return (

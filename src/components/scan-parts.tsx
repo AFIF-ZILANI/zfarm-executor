@@ -61,17 +61,22 @@ export function ScanResults({ rows, done }: { rows: ScanRow[]; done: string }) {
   );
 }
 
+const NOTE_FILL = { critical: 'tintRed', warning: 'tintAmber', success: 'tintGreen' } as const;
+
 /** A tinted note in place of the action it explains: why scanning is off, or that the job is finished. */
-export function Note({ icon, tone, title, body }: { icon: IconName; tone: 'critical' | 'success'; title: string; body: string }) {
+export function Note({ icon, tone, title, body }: { icon: IconName; tone: 'critical' | 'warning' | 'success'; title: string; body: string }) {
   const theme = useTheme();
   return (
-    <View style={[styles.note, { backgroundColor: tone === 'critical' ? theme.tintRed : theme.tintGreen }]}>
-      <Icon name={icon} size={20} color={tone} />
-      <View style={styles.flex}>
-        <AppText variant="bodyStrong">{title}</AppText>
-        <AppText variant="caption" color="muted">
-          {body}
-        </AppText>
+    // The tint is see-through: straight on the page's blue-grey the amber turned grey, so it gets a card under it.
+    <View style={[styles.noteBase, { backgroundColor: theme.surface }]}>
+      <View style={[styles.note, { backgroundColor: theme[NOTE_FILL[tone]] }]}>
+        <Icon name={icon} size={20} color={tone} />
+        <View style={styles.flex}>
+          <AppText variant="bodyStrong">{title}</AppText>
+          <AppText variant="caption" color="muted">
+            {body}
+          </AppText>
+        </View>
       </View>
     </View>
   );
@@ -112,5 +117,6 @@ const styles = StyleSheet.create({
   group: { gap: Spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 40 },
   pressed: { opacity: 0.7 },
-  note: { flexDirection: 'row', gap: Spacing.md, padding: Spacing.lg, borderRadius: Radius.card },
+  noteBase: { borderRadius: Radius.card, overflow: 'hidden' },
+  note: { flexDirection: 'row', gap: Spacing.md, padding: Spacing.lg },
 });

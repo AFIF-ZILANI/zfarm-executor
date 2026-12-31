@@ -58,35 +58,6 @@ export function InfoRow({ label, value, onPress, icon, last }: InfoRowProps) {
   );
 }
 
-/** A tappable row that goes somewhere, with a chevron. */
-export function NavRow({
-  label,
-  onPress,
-  last,
-}: {
-  label: string;
-  onPress: () => void;
-  last?: boolean;
-}) {
-  const theme = useTheme();
-  return (
-    <View>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.surfaceAlt }]}
-      >
-        <AppText variant="body" style={styles.rowValue}>
-          {label}
-        </AppText>
-        <Icon name="chevron-right" size={20} color="muted" />
-      </Pressable>
-      {last ? null : <View style={[styles.rule, { backgroundColor: theme.line }]} />}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: {
     minHeight: Size.rowSingle,

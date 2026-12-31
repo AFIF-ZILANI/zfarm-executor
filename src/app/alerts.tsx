@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+/** @jsxImportSource nativewind */
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import Feather from '@expo/vector-icons/Feather';
 
 import { InboxTabs } from '@/components/inbox-tabs';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Header } from '@/components/ui/header';
-import { Icon, IconTile, type IconName } from '@/components/ui/icon';
-import { Screen } from '@/components/ui/screen';
+import { Chips } from '@/components/ui/chips';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import type { IconName } from '@/components/ui/icon';
+import { Divider, ListCard, Page, RowIcon, SectionHead, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
+import { WithSubmitBar } from '@/components/ui/submit-bar';
 import { SyncBanner } from '@/components/ui/sync-banner';
-import { AppText } from '@/components/ui/text';
-import { FontFamily, Radius, Spacing, elevation, type ThemeColor } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   alertTarget,
@@ -29,6 +29,7 @@ import {
   type LevelFilter,
 } from '@/lib/alerts-view';
 import { ApiError, apiFetch, useGetData, type Paginated } from '@/lib/api';
+import { goBack } from '@/lib/nav';
 import { useActiveAlerts } from '@/lib/queries';
 import { can } from '@/lib/permissions';
 import { useSeenAlerts } from '@/lib/use-seen-alerts';
@@ -36,15 +37,10 @@ import { formatRelative } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import type { AlertLevel, FarmAlert } from '@/lib/types';
 
-const REFRESH_TIMEOUT_MS = 6000;
-
-const LEVEL_STYLE: Record<
-  AlertLevel,
-  { icon: IconName; color: ThemeColor; tint: 'tintRed' | 'tintAmber' | 'tintBlue' }
-> = {
-  CRITICAL: { icon: 'alert-octagon', color: 'critical', tint: 'tintRed' },
-  WARNING: { icon: 'alert-triangle', color: 'warning', tint: 'tintAmber' },
-  INFO: { icon: 'info', color: 'info', tint: 'tintBlue' },
+const LEVEL_LOOK: Record<AlertLevel, { icon: IconName; tone: 'critical' | 'warning' | 'primary' }> = {
+  CRITICAL: { icon: 'alert-octagon', tone: 'critical' },
+  WARNING: { icon: 'alert-triangle', tone: 'warning' },
+  INFO: { icon: 'info', tone: 'primary' },
 };
 
 const FILTERS: { value: LevelFilter; label: string }[] = [
@@ -54,7 +50,7 @@ const FILTERS: { value: LevelFilter; label: string }[] = [
   { value: 'INFO', label: 'Info' },
 ];
 
-type AlertCardProps = {
+type AlertRowProps = {
   alert: FarmAlert;
   resolved: boolean;
   /** Not yet seen on this phone. */
@@ -63,16 +59,15 @@ type AlertCardProps = {
   onResolve?: () => Promise<void>;
 };
 
-/** One alert as its own card. Tap to read the whole description and reach what it is about; the severity is
- *  an icon AND a word, and a new alert says so in words as well as a dot. */
-function AlertCard({ alert, resolved, isNew, onResolve }: AlertCardProps) {
+/** One alert. Tap to read the whole description and reach what it is about; the severity is an icon AND a word,
+ *  and a new alert says so in words as well. */
+function AlertRow({ alert, resolved, isNew, onResolve }: AlertRowProps) {
   const theme = useTheme();
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const level = LEVEL_STYLE[alert.level];
+  const look = LEVEL_LOOK[alert.level];
   const when = formatRelative(resolved ? (alert.resolved_at ?? alert.issued_at) : alert.issued_at);
   const target = resolved ? null : alertTarget(alert);
 
@@ -89,7 +84,7 @@ function AlertCard({ alert, resolved, isNew, onResolve }: AlertCardProps) {
   };
 
   return (
-    <Animated.View entering={FadeIn.duration(200)}>
+    <View>
       <Pressable
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
@@ -97,86 +92,67 @@ function AlertCard({ alert, resolved, isNew, onResolve }: AlertCardProps) {
         accessibilityLabel={[isNew ? 'New' : null, resolved ? 'Resolved' : levelWord(alert.level), alert.title, alert.description]
           .filter(Boolean)
           .join('. ')}
-        style={({ pressed }) => [
-          styles.alert,
-          { backgroundColor: pressed ? theme.surfaceAlt : theme.surface },
-          elevation(scheme, 'card'),
-        ]}
+        className="flex-row gap-4 p-4 active:bg-background"
       >
-        {resolved ? (
-          <IconTile name="check-circle" tint="surfaceAlt" color="muted" />
-        ) : (
-          <IconTile name={level.icon} tint={level.tint} color={level.color} />
-        )}
-        <View style={styles.flex}>
-          <AppText variant="bodyStrong" color={resolved ? 'inkSoft' : 'ink'}>
-            {alert.title}
-          </AppText>
+        <RowIcon icon={resolved ? 'check-circle' : look.icon} tone={resolved ? 'primary' : look.tone} />
+        <View className="flex-1">
+          <Text className={`font-body-medium text-body ${resolved ? 'text-muted' : 'text-ink'}`}>{alert.title}</Text>
           {alert.description ? (
-            <AppText variant="body" color="inkSoft" numberOfLines={open ? undefined : 2}>
+            <Text className="font-body text-caption text-ink" numberOfLines={open ? undefined : 2}>
               {alert.description}
-            </AppText>
+            </Text>
           ) : null}
-          <View style={styles.meta}>
-            {isNew ? (
-              <View style={[styles.newTag, { backgroundColor: theme.primarySoft }]}>
-                <AppText variant="caption" color="primary" style={styles.newText}>
-                  New
-                </AppText>
-              </View>
-            ) : null}
-            <AppText variant="caption" color={resolved ? 'muted' : level.color}>
-              {resolved ? 'Resolved' : levelWord(alert.level)}
-            </AppText>
-            <AppText variant="caption" color="muted">
-              · {alertTypeLabel(alert.type)} · {when}
-            </AppText>
-          </View>
+          <Text className="font-body text-caption text-muted">
+            {isNew ? <Text className="font-body-medium text-primary">New, </Text> : null}
+            {[resolved ? 'Resolved' : levelWord(alert.level), alertTypeLabel(alert.type), when].join(', ')}
+          </Text>
+        </View>
+        <Feather name={open ? 'chevron-up' : 'chevron-down'} size={24} color={theme.muted} />
+      </Pressable>
 
-          {open && (target || onResolve) ? (
-            <Animated.View entering={FadeIn.duration(180)} style={styles.actions}>
-              {target ? (
-                <Button
-                  label={target.label}
-                  variant="secondary"
-                  icon="arrow-right"
-                  onPress={() => router.push(target.href as Href)}
-                />
-              ) : null}
-              {onResolve && !confirming ? (
-                <Button label="Mark resolved" variant="ghost" onPress={() => setConfirming(true)} />
-              ) : null}
-              {onResolve && confirming ? (
-                <View style={styles.confirm}>
-                  <AppText variant="caption" color={failed ? 'critical' : 'muted'}>
-                    {failed ? "Couldn't reach the server. Try again." : 'Resolve this alert for everyone?'}
-                  </AppText>
-                  <View style={styles.confirmRow}>
-                    <View style={styles.flex}>
-                      <Button label="Cancel" variant="ghost" disabled={busy} onPress={() => setConfirming(false)} />
-                    </View>
-                    <View style={styles.flex}>
-                      <Button label="Resolve" variant="secondary" loading={busy} onPress={() => void resolve()} />
-                    </View>
+      {open && (target || onResolve) ? (
+        <Animated.View entering={FadeIn.duration(180)}>
+          <View className="gap-2 px-4 pb-4">
+            {target ? (
+              <Button
+                label={target.label}
+                variant="secondary"
+                icon="arrow-right"
+                onPress={() => router.push(target.href as Href)}
+                block
+              />
+            ) : null}
+            {onResolve && !confirming ? (
+              <Button label="Mark resolved" variant="ghost" onPress={() => setConfirming(true)} block />
+            ) : null}
+            {onResolve && confirming ? (
+              <>
+                <Text className={`text-center font-body text-caption ${failed ? 'text-error' : 'text-muted'}`}>
+                  {failed ? "Couldn't reach the server. Try again." : 'Resolve this alert for everyone?'}
+                </Text>
+                <View className="flex-row gap-2">
+                  <View className="flex-1">
+                    <Button label="Cancel" variant="ghost" disabled={busy} onPress={() => setConfirming(false)} block />
+                  </View>
+                  <View className="flex-1">
+                    <Button label="Resolve" variant="secondary" loading={busy} onPress={() => void resolve()} block />
                   </View>
                 </View>
-              ) : null}
-            </Animated.View>
-          ) : null}
-        </View>
-      </Pressable>
-    </Animated.View>
+              </>
+            ) : null}
+          </View>
+        </Animated.View>
+      ) : null}
+    </View>
   );
 }
 
 /** docs/navigation-redesign-design.md Phase 3 — the farm's alerts, read-only. Severity is an icon AND a word. */
 export default function AlertsScreen() {
-  const theme = useTheme();
   const { signedIn, employee } = useSession();
   const isManager = can(employee?.role, 'assign_task');
   const queryClient = useQueryClient();
   const { seen, markSeen } = useSeenAlerts();
-  const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<LevelFilter>('ALL');
   const [showResolved, setShowResolved] = useState(false);
 
@@ -221,171 +197,109 @@ export default function AlertsScreen() {
     await queryClient.invalidateQueries({ queryKey: ['alerts'] });
   };
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      // Offline, refetches are paused and never settle: don't wait for them forever.
-      await Promise.race([
-        Promise.allSettled([active.refetch(), resolved.refetch()]),
-        new Promise((resolve) => setTimeout(resolve, REFRESH_TIMEOUT_MS)),
-      ]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   // Resolved is optional: only the Active list gates loading and failure.
   const loading = active.isPending && !active.data;
   const failed = active.isError && !active.data;
 
+  const subtitle = active.data
+    ? [
+        counts.CRITICAL > 0 ? `${counts.CRITICAL} critical` : null,
+        counts.WARNING > 0 ? `${counts.WARNING} ${counts.WARNING === 1 ? 'warning' : 'warnings'}` : null,
+      ]
+        .filter(Boolean)
+        .join(', ') || 'Nothing urgent'
+    : undefined;
+
   return (
-    <Screen
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
-      }
-    >
-      <Header title="Alerts" leading="back" />
-      <SyncBanner />
-      <View style={styles.tabs}>
-        <InboxTabs current="alerts" />
-      </View>
-
-      {loading ? (
-        <View style={styles.list}>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} height={96} />
-          ))}
+    <WithSubmitBar>
+      <Page
+        hero={<HeroTitle title="Alerts" subtitle={subtitle} leading="back" onLeave={goBack} />}
+        onRefresh={() => Promise.allSettled([active.refetch(), resolved.refetch()])}
+      >
+        <SyncBanner />
+        <View className="mt-6">
+          <InboxTabs current="alerts" />
         </View>
-      ) : failed ? (
-        <Card style={styles.card}>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load alerts."
-            action={{
-              label: 'Retry',
-              onPress: () => void Promise.all([active.refetch(), resolved.refetch()]),
-            }}
-          />
-        </Card>
-      ) : (
-        <>
-          <View style={styles.chips}>
-            {FILTERS.map((f) => {
-              const on = filter === f.value;
-              return (
-                <Pressable
-                  key={f.value}
-                  onPress={() => setFilter(f.value)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${f.label}, ${counts[f.value]}`}
-                  style={[
-                    styles.chip,
-                    { backgroundColor: on ? theme.primary : theme.surface, borderColor: on ? theme.primary : theme.line },
-                  ]}
-                >
-                  <AppText variant="label" color={on ? 'onPrimary' : 'inkSoft'}>
-                    {f.label}
-                  </AppText>
-                  <AppText variant="data" color={on ? 'onPrimary' : 'muted'}>
-                    {counts[f.value]}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
 
-          {activeList.length === 0 ? (
-            <Card style={styles.card}>
-              <EmptyState
-                compact
-                icon="check-circle"
-                tint="tintGreen"
-                title={filter === 'ALL' ? 'No active alerts.' : `No ${levelWord(filter).toLowerCase()} alerts.`}
-                body="Anything that needs attention shows up here."
-              />
-            </Card>
-          ) : (
-            <View style={styles.list}>
-              {activeList.map((a) => (
-                <AlertCard
-                  key={a.id}
-                  alert={a}
-                  resolved={false}
-                  isNew={newIds.has(a.id)}
-                  onResolve={isManager && canResolveByHand(a) ? () => resolveAlert(a.id) : undefined}
-                />
+        {loading ? (
+          <StateCard>
+            <View className="gap-6 p-4">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} height={64} />
               ))}
             </View>
-          )}
+          </StateCard>
+        ) : failed ? (
+          <StateCard>
+            <LoadFailed what="alerts" onRetry={() => void Promise.all([active.refetch(), resolved.refetch()])} />
+          </StateCard>
+        ) : (
+          <>
+            {activeAll.length > 0 ? (
+              <View className="mt-4">
+                <Chips
+                  options={FILTERS.map((f) => ({ ...f, count: counts[f.value] }))}
+                  value={filter}
+                  onChange={setFilter}
+                />
+              </View>
+            ) : null}
 
-          {resolvedList.length > 0 ? (
-            <>
-              <Pressable
-                onPress={() => setShowResolved((o) => !o)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showResolved }}
-                style={styles.resolvedToggle}
-              >
-                <AppText variant="eyebrow" color="muted" style={styles.flex}>
-                  Resolved · {resolvedList.length}
-                </AppText>
-                <Icon name={showResolved ? 'chevron-up' : 'chevron-down'} size={18} color="muted" />
-              </Pressable>
-              {showResolved ? (
-                <View style={styles.list}>
-                  {resolvedList.map((a) => (
-                    <AlertCard key={a.id} alert={a} resolved />
+            {activeList.length === 0 ? (
+              <StateCard>
+                <EmptyState
+                  compact
+                  icon="check-circle"
+                  tint="tintGreen"
+                  title={filter === 'ALL' ? 'No active alerts.' : `No ${levelWord(filter).toLowerCase()} alerts.`}
+                  body="Anything that needs attention shows up here."
+                />
+              </StateCard>
+            ) : (
+              <View className="mt-4">
+                <ListCard>
+                  {activeList.map((a, i) => (
+                    <Fragment key={a.id}>
+                      {i > 0 ? <Divider /> : null}
+                      <AlertRow
+                        alert={a}
+                        resolved={false}
+                        isNew={newIds.has(a.id)}
+                        onResolve={isManager && canResolveByHand(a) ? () => resolveAlert(a.id) : undefined}
+                      />
+                    </Fragment>
                   ))}
-                </View>
-              ) : null}
-            </>
-          ) : null}
+                </ListCard>
+              </View>
+            )}
 
-          <AppText variant="caption" color="muted" style={styles.note}>
-            Alerts clear on their own once the issue is fixed.
-          </AppText>
-        </>
-      )}
-    </Screen>
+            {resolvedList.length > 0 ? (
+              <>
+                <SectionHead
+                  title="Resolved"
+                  note={String(resolvedList.length)}
+                  action={showResolved ? 'Hide' : 'Show'}
+                  onAction={() => setShowResolved((o) => !o)}
+                />
+                {showResolved ? (
+                  <ListCard>
+                    {resolvedList.map((a, i) => (
+                      <Fragment key={a.id}>
+                        {i > 0 ? <Divider /> : null}
+                        <AlertRow alert={a} resolved />
+                      </Fragment>
+                    ))}
+                  </ListCard>
+                ) : null}
+              </>
+            ) : null}
+
+            <Text className="mt-4 font-body text-caption text-muted">
+              Alerts clear on their own once the issue is fixed.
+            </Text>
+          </>
+        )}
+      </Page>
+    </WithSubmitBar>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { marginTop: Spacing.md },
-  list: { gap: Spacing.sm, marginTop: Spacing.md },
-  tabs: { marginTop: Spacing.xs },
-  chips: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    minHeight: 40,
-    paddingHorizontal: Spacing.md,
-    borderWidth: 1,
-    borderRadius: Radius.pill,
-  },
-  alert: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    padding: Spacing.lg,
-    borderRadius: Radius.card,
-  },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginTop: Spacing.xs },
-  newTag: { borderRadius: Radius.pill, paddingHorizontal: Spacing.sm },
-  newText: { fontFamily: FontFamily.sansSemiBold },
-  actions: { gap: Spacing.sm, marginTop: Spacing.md },
-  confirm: { gap: Spacing.xs },
-  confirmRow: { flexDirection: 'row', gap: Spacing.sm },
-  resolvedToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 48,
-    marginTop: Spacing.lg,
-    paddingHorizontal: Spacing.xs,
-  },
-  note: { marginTop: Spacing.md, paddingHorizontal: Spacing.xs },
-});

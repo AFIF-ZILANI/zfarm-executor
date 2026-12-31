@@ -1,23 +1,25 @@
+/** @jsxImportSource nativewind */
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { useQueryClient } from '@tanstack/react-query';
+import Feather from '@expo/vector-icons/Feather';
 
+import { InfoRow } from '@/components/profile-parts';
 import { SettingRow } from '@/components/setting-row';
 import { Avatar } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Header } from '@/components/ui/header';
-import { Icon, type IconName } from '@/components/ui/icon';
-import { Screen } from '@/components/ui/screen';
-import { AppText } from '@/components/ui/text';
-import { Radius, Spacing, elevation } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import type { IconName } from '@/components/ui/icon';
+import { Divider, ListCard, MoreRow, Page, SectionHead } from '@/components/ui/page';
+import { WithSubmitBar } from '@/components/ui/submit-bar';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { BASE_URL } from '@/lib/api';
 import { useAppearance, type AppearancePref } from '@/lib/appearance';
 import { formatRelative, latestTimestamp } from '@/lib/format';
+import { goBack } from '@/lib/nav';
 import { roleLabel } from '@/lib/profile-format';
 import { useSession } from '@/lib/session';
 import { useLogout } from '@/lib/use-logout';
@@ -35,7 +37,6 @@ const serverHost = BASE_URL.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 /** docs/navigation-redesign-design.md — app settings, plus a way back to the person at the top. */
 export default function SettingsScreen() {
   const theme = useTheme();
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const queryClient = useQueryClient();
   const { signedIn, employee } = useSession();
   const { data: outbox } = useOutboxSummary();
@@ -52,9 +53,8 @@ export default function SettingsScreen() {
 
   const pending = outbox?.pendingCount ?? 0;
   const failed = outbox?.deadLetterCount ?? 0;
-  const status = failed > 0 ? `${failed} couldn't send` : pending > 0 ? `${pending} waiting to send` : 'All sent';
-  const statusIcon: IconName = failed > 0 ? 'alert-circle' : pending > 0 ? 'clock' : 'check-circle';
-  const lastUpload = outbox?.lastSyncedAt ? formatRelative(new Date(outbox.lastSyncedAt)) : 'None yet';
+  const status = failed > 0 ? `${failed} couldn't send` : pending > 0 ? `${pending} waiting to send` : 'Everything is sent';
+  const lastUpload = outbox?.lastSyncedAt ? `Last upload ${formatRelative(new Date(outbox.lastSyncedAt))}` : 'No uploads yet';
 
   const syncNow = async () => {
     setSyncing(true);
@@ -66,119 +66,95 @@ export default function SettingsScreen() {
     }
   };
 
-  return (
-    <Screen>
-      <Header title="Settings" leading="back" />
-
+  const hero = (
+    <>
+      <HeroTitle title="Settings" leading="back" onLeave={goBack} />
       {employee ? (
-        <Pressable
-          onPress={() => router.push('/profile' as Href)}
-          accessibilityRole="button"
-          accessibilityLabel={`${employee.profile.name}, ${roleLabel(employee.role)}. Open profile`}
-          style={({ pressed }) => [
-            styles.identity,
-            { backgroundColor: pressed ? theme.surfaceAlt : theme.surface },
-            elevation(scheme, 'card'),
-          ]}
-        >
-          <Avatar name={employee.profile.name} uri={employee.profile.avatar?.image_url} size={56} />
-          <View style={styles.flex}>
-            <AppText variant="h2" numberOfLines={1}>
-              {employee.profile.name}
-            </AppText>
-            <AppText variant="caption" color="muted" numberOfLines={1}>
-              {roleLabel(employee.role)}
-              {employee.profile.email ? ` · ${employee.profile.email}` : ''}
-            </AppText>
-          </View>
-          <Icon name="chevron-right" size={20} color="muted" />
-        </Pressable>
+        <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+          <Pressable
+            onPress={() => router.push('/profile' as Href)}
+            accessibilityRole="button"
+            accessibilityLabel={`${employee.profile.name}, ${roleLabel(employee.role)}. Open profile`}
+            className="flex-row items-center gap-4 p-4 active:opacity-70"
+          >
+            <View className="rounded-full border-2 border-onHero/40 bg-surface">
+              <Avatar name={employee.profile.name} uri={employee.profile.avatar?.image_url} size={48} />
+            </View>
+            <View className="flex-1">
+              <Text className="font-body-medium text-body text-onHero" numberOfLines={1}>
+                {employee.profile.name}
+              </Text>
+              <Text className="font-body text-caption text-onHero" numberOfLines={1}>
+                {[roleLabel(employee.role), employee.profile.email].filter(Boolean).join(', ')}
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={24} color={theme.onHero} />
+          </Pressable>
+        </Glass>
       ) : null}
+    </>
+  );
 
-      <AppText variant="eyebrow" color="muted" style={styles.section}>
-        Appearance
-      </AppText>
-      <View style={styles.themes}>
-        {APPEARANCE_OPTIONS.map((o) => {
-          const on = appearance === o.value;
-          return (
-            <Pressable
-              key={o.value}
-              onPress={() => setAppearance(o.value)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={o.label}
-              style={[
-                styles.theme,
-                { backgroundColor: on ? theme.primarySoft : theme.surface, borderColor: on ? theme.primary : theme.line },
-              ]}
-            >
-              <Icon name={o.icon} size={22} color={on ? 'primary' : 'muted'} />
-              <AppText variant="label" color={on ? 'primary' : 'inkSoft'}>
-                {o.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
+  return (
+    <WithSubmitBar>
+      <Page hero={hero}>
+        <SectionHead title="Appearance" />
+        <ListCard>
+          <View className="flex-row gap-2 p-2">
+            {APPEARANCE_OPTIONS.map((o) => {
+              const on = appearance === o.value;
+              return (
+                <Pressable
+                  key={o.value}
+                  onPress={() => setAppearance(o.value)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={o.label}
+                  className={`flex-1 items-center gap-2 rounded-control py-4 ${on ? 'bg-primary' : 'active:bg-background'}`}
+                >
+                  <Feather name={o.icon} size={24} color={on ? theme.onPrimary : theme.muted} />
+                  <Text
+                    className={`self-stretch text-center font-body-medium text-caption ${on ? 'text-onPrimary' : 'text-ink'}`}
+                  >
+                    {o.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ListCard>
 
-      <AppText variant="eyebrow" color="muted" style={styles.section}>
-        Sync
-      </AppText>
-      <Card rows>
-        <SettingRow icon={statusIcon} label="Status" value={status} />
-        <SettingRow icon="download-cloud" label="Data updated" value={updatedAt ? formatRelative(new Date(updatedAt)) : 'Not yet'} />
-        <SettingRow icon="upload-cloud" label="Last upload" value={lastUpload} />
-        <SettingRow
-          icon="list"
-          label="Sync center"
-          badge={failed > 0 ? failed : undefined}
-          onPress={() => router.push('/sync' as Href)}
-          last
-        />
-        <View style={styles.syncAction}>
-          <Button variant="secondary" label="Sync now" icon="refresh-cw" onPress={() => void syncNow()} loading={syncing} block />
-        </View>
-      </Card>
+        <SectionHead title="Sync" />
+        <ListCard>
+          <SettingRow
+            icon={failed > 0 ? 'alert-circle' : pending > 0 ? 'clock' : 'check-circle'}
+            tone={failed > 0 ? 'critical' : pending > 0 ? 'warning' : 'success'}
+            label={status}
+            note={lastUpload}
+            onPress={() => router.push('/sync' as Href)}
+          />
+          <Divider />
+          <SettingRow
+            icon="download-cloud"
+            label="Farm data"
+            note={updatedAt ? `Updated ${formatRelative(new Date(updatedAt))}` : 'Not loaded yet'}
+          />
+          <MoreRow label={syncing ? 'Syncing…' : 'Sync now'} onPress={() => (syncing ? undefined : void syncNow())} />
+        </ListCard>
 
-      <AppText variant="eyebrow" color="muted" style={styles.section}>
-        Account
-      </AppText>
-      <Card rows>
-        <SettingRow icon="lock" label="Change password" onPress={() => router.push('/change-password' as Href)} />
-        <SettingRow icon="log-out" label="Log out" tone="critical" onPress={onLogout} last />
-      </Card>
+        <SectionHead title="Account" />
+        <ListCard>
+          <SettingRow icon="lock" label="Change password" onPress={() => router.push('/change-password' as Href)} />
+          <Divider />
+          <SettingRow icon="log-out" tone="critical" label="Log out" onPress={onLogout} chevron={false} />
+        </ListCard>
 
-      <AppText variant="eyebrow" color="muted" style={styles.section}>
-        About
-      </AppText>
-      <Card rows>
-        <SettingRow icon="info" label="App version" value={Constants.expoConfig?.version ?? '—'} />
-        <SettingRow icon="server" label="Connected to" value={serverHost} last />
-      </Card>
-    </Screen>
+        <SectionHead title="About" />
+        <ListCard>
+          <InfoRow label="App version" value={Constants.expoConfig?.version} />
+          <InfoRow label="Connected to" value={serverHost} last />
+        </ListCard>
+      </Page>
+    </WithSubmitBar>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  identity: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    padding: Spacing.lg,
-    borderRadius: Radius.card,
-    marginTop: Spacing.xs,
-  },
-  section: { marginTop: Spacing.xl, marginBottom: Spacing.sm },
-  themes: { flexDirection: 'row', gap: Spacing.sm },
-  theme: {
-    flex: 1,
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingVertical: Spacing.md,
-    borderWidth: 2,
-    borderRadius: Radius.card,
-  },
-  syncAction: { paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
-});

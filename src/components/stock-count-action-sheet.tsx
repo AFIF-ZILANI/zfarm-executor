@@ -1,16 +1,14 @@
 import { useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 
+import { SheetModal } from '@/components/price-sheet';
 import { Button } from '@/components/ui/button';
 import { HousePicker } from '@/components/ui/house-picker';
-import { Icon } from '@/components/ui/icon';
 import { PillSelect } from '@/components/ui/pill-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AppText } from '@/components/ui/text';
-import { Radius, Spacing, elevation } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetData } from '@/lib/api';
 import {
@@ -51,7 +49,6 @@ const dayLabel = (n: number) => (n === 0 ? 'Today' : n === 1 ? 'Yesterday' : `${
  */
 export function StockCountActionSheet({ units, location, onClose, onDone }: Props) {
   const theme = useTheme();
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const consumable = canConsume(units);
   const options: { value: CountAction; label: string }[] = [
     ...(consumable ? [{ value: 'CONSUMED' as const, label: 'Used up' }] : []),
@@ -141,130 +138,82 @@ export function StockCountActionSheet({ units, location, onClose, onDone }: Prop
   };
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={busy ? undefined : onClose} accessibilityLabel="Dismiss" />
-      <SafeAreaView
-        style={[styles.sheet, { backgroundColor: theme.ground }, elevation(scheme, 'sheet')]}
-        edges={['bottom']}
-      >
-        <View style={[styles.handle, { backgroundColor: theme.line }]} />
-        <View style={styles.titleRow}>
-          <View style={styles.flex}>
-            <AppText variant="h2">What happened?</AppText>
-            <AppText variant="caption" color="muted">
-              {n === 1 ? units[0]!.item.name : `${n} missing units`}
-            </AppText>
-          </View>
-          <Pressable
-            onPress={onClose}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            hitSlop={12}
-            style={[styles.close, { backgroundColor: theme.surfaceAlt }]}
-          >
-            <Icon name="x" size={20} color="inkSoft" />
-          </Pressable>
+    // Not dismissable while it is recording: the answer for each unit is still on its way.
+    <SheetModal visible onClose={() => (busy ? undefined : onClose())}>
+      <View style={styles.body}>
+        <View>
+          <AppText variant="h2">What happened?</AppText>
+          <AppText variant="caption" color="muted">
+            {n === 1 ? units[0]!.item.name : `${n} missing units`}
+          </AppText>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <PillSelect options={options} value={action} onChange={setAction} />
-          {!consumable && units.some((u) => u.item.category === 'EQUIPMENT') ? (
-            <AppText variant="caption" color="muted">
-              Equipment isn&apos;t used up. Dispose it when it&apos;s done.
+        <PillSelect options={options} value={action} onChange={setAction} />
+        {!consumable && units.some((u) => u.item.category === 'EQUIPMENT') ? (
+          <AppText variant="caption" color="muted">
+            Equipment isn&apos;t used up. Dispose it when it&apos;s done.
+          </AppText>
+        ) : null}
+
+        {needsHouse ? (
+          <HousePicker value={house} onChange={setHouse} label={action === 'CONSUMED' ? 'Used in' : 'House'} />
+        ) : null}
+
+        {action === 'CONSUMED' ? (
+          <View style={styles.group}>
+            <AppText variant="eyebrow" color="muted">
+              When · {farmDayLabel(date)}
             </AppText>
-          ) : null}
-
-          {needsHouse ? (
-            <HousePicker value={house} onChange={setHouse} label={action === 'CONSUMED' ? 'Used in' : 'House'} />
-          ) : null}
-
-          {action === 'CONSUMED' ? (
-            <View style={styles.group}>
-              <AppText variant="eyebrow" color="muted">
-                When · {farmDayLabel(date)}
-              </AppText>
-              <PillSelect
-                options={DAY_CHOICES.map((d) => ({
-                  value: String(d),
-                  label: dayLabel(d),
-                }))}
-                value={String(ago)}
-                onChange={(v) => setAgo(Number(v))}
-              />
-              <View style={[styles.batch, { backgroundColor: theme.surfaceAlt }]}>
-                {!house ? (
-                  <AppText variant="caption" color="muted">
-                    Pick the house it was used in to see which batch pays for it.
-                  </AppText>
-                ) : batchQuery.isLoading ? (
-                  <Skeleton width="60%" height={18} />
-                ) : blocked && blocked !== 'loading' ? (
-                  <AppText variant="caption" color="critical">
-                    {blocked}
-                  </AppText>
-                ) : batchQuery.data?.batch ? (
-                  <AppText variant="label">
-                    Cost goes to {batchQuery.data.batch.batch_code}
-                    {batchQuery.data.batch.status === 'SOLD' ? ' (sold, still open)' : ''}
-                  </AppText>
-                ) : null}
-              </View>
+            <PillSelect
+              options={DAY_CHOICES.map((d) => ({
+                value: String(d),
+                label: dayLabel(d),
+              }))}
+              value={String(ago)}
+              onChange={(v) => setAgo(Number(v))}
+            />
+            <View style={[styles.batch, { backgroundColor: theme.surfaceAlt }]}>
+              {!house ? (
+                <AppText variant="caption" color="muted">
+                  Pick the house it was used in to see which batch pays for it.
+                </AppText>
+              ) : batchQuery.isLoading ? (
+                <Skeleton width="60%" height={18} />
+              ) : blocked && blocked !== 'loading' ? (
+                <AppText variant="caption" color="critical">
+                  {blocked}
+                </AppText>
+              ) : batchQuery.data?.batch ? (
+                <AppText variant="label">
+                  Cost goes to {batchQuery.data.batch.batch_code}
+                  {batchQuery.data.batch.status === 'SOLD' ? ' (sold, still open)' : ''}
+                </AppText>
+              ) : null}
             </View>
-          ) : null}
+          </View>
+        ) : null}
 
-          {action === 'DISPOSE' ? (
-            <AppText variant="caption" color="muted">
-              Written off. What was left in it leaves stock and no batch pays for it.
-            </AppText>
-          ) : null}
-        </ScrollView>
+        {action === 'DISPOSE' ? (
+          <AppText variant="caption" color="muted">
+            Written off. What was left in it leaves stock and no batch pays for it.
+          </AppText>
+        ) : null}
 
-        <View style={styles.footer}>
-          <Button
-            label={verb[action]}
-            variant={action === 'DISPOSE' ? 'destructive' : 'primary'}
-            onPress={run}
-            disabled={!ready}
-            loading={busy}
-            block
-          />
-        </View>
-      </SafeAreaView>
-    </Modal>
+        <Button
+          label={verb[action]}
+          variant={action === 'DISPOSE' ? 'destructive' : 'primary'}
+          onPress={run}
+          disabled={!ready}
+          loading={busy}
+          block
+        />
+      </View>
+    </SheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: {
-    borderTopLeftRadius: Radius.sheet,
-    borderTopRightRadius: Radius.sheet,
-    maxHeight: '85%',
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    marginTop: Spacing.sm,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  close: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  body: { padding: Spacing.lg, gap: Spacing.lg },
+  body: { gap: Spacing.lg },
   group: { gap: Spacing.sm },
   batch: { borderRadius: Radius.control, padding: Spacing.md },
-  footer: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.md },
 });

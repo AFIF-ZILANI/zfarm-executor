@@ -1,23 +1,23 @@
 import type { IconName } from '../components/ui/icon';
 import type { AppNotification, NotificationKind } from './types';
 
-type Look = { icon: IconName; tint: 'tintGreen' | 'tintAmber' | 'tintRed' | 'tintBlue' | 'primarySoft' | 'surfaceAlt' };
+type Look = { icon: IconName; tone?: 'success' | 'critical' };
 
-/** One icon and tint per kind, so a person can tell tasks from points from pay at a glance. */
+/** One icon per kind, so a person can tell tasks from points from pay at a glance. Colour only for money that
+ *  arrived or didn't. */
 const LOOK: Record<NotificationKind, Look> = {
-  TASK_ASSIGNED: { icon: 'check-square', tint: 'tintBlue' },
-  POINTS_GIVEN: { icon: 'award', tint: 'tintAmber' },
-  POINTS_VOIDED: { icon: 'rotate-ccw', tint: 'surfaceAlt' },
-  PAYSLIP_READY: { icon: 'file-text', tint: 'tintGreen' },
-  PAYOUT_CONFIRMED: { icon: 'check-circle', tint: 'tintGreen' },
-  PAYOUT_FAILED: { icon: 'alert-circle', tint: 'tintRed' },
-  BONUS_GRANTED: { icon: 'gift', tint: 'tintAmber' },
-  PASSWORD_CHANGED: { icon: 'lock', tint: 'primarySoft' },
-  PASSWORD_RESET: { icon: 'key', tint: 'primarySoft' },
+  TASK_ASSIGNED: { icon: 'check-square' },
+  POINTS_GIVEN: { icon: 'award' },
+  POINTS_VOIDED: { icon: 'rotate-ccw' },
+  PAYSLIP_READY: { icon: 'file-text' },
+  PAYOUT_CONFIRMED: { icon: 'check-circle', tone: 'success' },
+  PAYOUT_FAILED: { icon: 'alert-circle', tone: 'critical' },
+  BONUS_GRANTED: { icon: 'gift' },
+  PASSWORD_CHANGED: { icon: 'lock' },
+  PASSWORD_RESET: { icon: 'key' },
 };
 
-export const notificationLook = (kind: NotificationKind): Look =>
-  LOOK[kind] ?? { icon: 'bell', tint: 'surfaceAlt' };
+export const notificationLook = (kind: NotificationKind): Look => LOOK[kind] ?? { icon: 'bell' };
 
 /** Where tapping a notification goes. Pay and points all live on My performance; the account ones have no
  *  screen of their own. Null means there is nowhere to go, so the tap only marks it read. */

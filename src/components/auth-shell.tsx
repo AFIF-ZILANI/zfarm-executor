@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import Constants from 'expo-constants';
+import { StatusBar } from 'expo-status-bar';
 
+import { FormCard } from '@/components/ui/form-card';
+import { Hero } from '@/components/ui/hero';
 import { AppText } from '@/components/ui/text';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
@@ -17,7 +20,7 @@ const MARK = {
 
 /**
  * The frame for the signed-out screens (sign in, and the forced password change after a temporary one): the
- * brand at the top, the form on the page itself (no card around it), and a quiet footer with the version.
+ * brand and the title on the blue header, the form in a card, and a quiet footer with the version.
  * Same Z and the same black/white as the app icon and splash, so opening the app reads as one thing.
  */
 export function AuthShell({
@@ -33,38 +36,45 @@ export function AuthShell({
   footer?: ReactNode;
 }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: theme.ground }]} edges={['top', 'bottom']}>
+    <View style={[styles.flex, { backgroundColor: theme.ground }]}>
+      <StatusBar style="light" />
+      <View style={{ height: insets.top, backgroundColor: theme.hero }} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
-          contentContainerStyle={styles.page}
+          contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + Spacing.md }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.brand}>
-            <View style={[styles.mark, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-              <Image source={MARK[scheme]} style={styles.markImage} contentFit="contain" accessibilityIgnoresInvertColors />
+          <Hero>
+            <View style={styles.brand}>
+              <View style={[styles.mark, { backgroundColor: theme.surface }]}>
+                <Image source={MARK[scheme]} style={styles.markImage} contentFit="contain" accessibilityIgnoresInvertColors />
+              </View>
+              <View style={styles.flex}>
+                <AppText variant="bodyStrong" color="onHero">
+                  ZFarm Executor
+                </AppText>
+                <AppText variant="caption" color="onHero">
+                  ZeroD Farms
+                </AppText>
+              </View>
             </View>
-            <View>
-              <AppText variant="h2">ZFarm Executor</AppText>
-              <AppText variant="caption" color="muted">
-                ZeroD Farms
+            <AppText variant="h1" color="onHero">
+              {title}
+            </AppText>
+            {intro ? (
+              <AppText variant="body" color="onHero" style={styles.intro}>
+                {intro}
               </AppText>
-            </View>
-          </View>
+            ) : null}
+          </Hero>
 
           <View style={styles.body}>
-            <View style={styles.heading}>
-              <AppText variant="h1">{title}</AppText>
-              {intro ? (
-                <AppText variant="body" color="muted">
-                  {intro}
-                </AppText>
-              ) : null}
-            </View>
-            {children}
+            <FormCard>{children}</FormCard>
           </View>
 
           <View style={styles.footer}>
@@ -75,7 +85,7 @@ export function AuthShell({
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -95,21 +105,13 @@ export function AuthNotice({ tone, icon, children }: { tone: 'critical' | 'warni
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  page: { flexGrow: 1, paddingHorizontal: Spacing.xxl, paddingTop: Spacing.xxl, paddingBottom: Spacing.md },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  mark: {
-    width: 52,
-    height: 52,
-    borderRadius: Radius.control,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  markImage: { width: 34, height: 34 },
-  // The form sits a little above the middle, where the thumb and the eye meet.
-  body: { flex: 1, justifyContent: 'center', gap: Spacing.xxl, paddingVertical: Spacing.xxxl },
-  heading: { gap: Spacing.sm },
-  footer: { gap: Spacing.md, alignItems: 'center' },
+  page: { flexGrow: 1 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginBottom: Spacing.xxxl },
+  mark: { width: 56, height: 56, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
+  markImage: { width: 32, height: 32 },
+  intro: { marginTop: Spacing.xs },
+  body: { flex: 1, paddingHorizontal: Spacing.md, paddingVertical: Spacing.xxl },
+  footer: { gap: Spacing.md, alignItems: 'center', paddingHorizontal: Spacing.md },
   centre: { textAlign: 'center' },
   notice: {
     flexDirection: 'row',
