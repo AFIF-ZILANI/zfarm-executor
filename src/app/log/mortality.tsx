@@ -150,7 +150,7 @@ export default function MortalityScreen() {
       }}
     >
       <FormCard>
-        <HousePicker value={house} onChange={setHouse} error={shown.house} />
+        <HousePicker withBirds value={house} onChange={setHouse} error={shown.house} />
         <BatchResolver houseId={house?.id} />
       </FormCard>
 

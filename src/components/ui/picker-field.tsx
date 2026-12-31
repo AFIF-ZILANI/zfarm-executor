@@ -205,8 +205,10 @@ export function PickerField<T>({
                         close();
                       }}
                       accessibilityRole="button"
+                      accessibilityState={{ selected }}
                       style={({ pressed }) => [
                         styles.row,
+                        selected && { backgroundColor: theme.primarySoft },
                         pressed && { backgroundColor: theme.surfaceAlt },
                       ]}
                     >
@@ -218,7 +220,6 @@ export function PickerField<T>({
                           {sub}
                         </AppText>
                       ) : null}
-                      {selected ? <Icon name="check" size={20} color="primary" /> : null}
                     </Pressable>
                   );
                 }}
