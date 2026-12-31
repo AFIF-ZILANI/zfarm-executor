@@ -1,22 +1,17 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 import { useQueryClient } from '@tanstack/react-query';
 
+import { CodeRow } from '@/components/scan-parts';
 import { categoryIcon } from '@/components/stock-item-row';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { LoadFailed } from '@/components/ui/empty-state';
-import { Header } from '@/components/ui/header';
-import { Icon, IconTile } from '@/components/ui/icon';
+import { FormCard } from '@/components/ui/form-card';
+import { FormScreen } from '@/components/ui/form-screen';
 import { QrScanner, type ScanLabels, type ScanRow } from '@/components/ui/qr-scanner';
-import { Screen } from '@/components/ui/screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AppText } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetData, type Paginated } from '@/lib/api';
 import { codeTail } from '@/lib/house-stock';
 import { isRetryable, scanErrorMessage, type Settled } from '@/lib/scan';
@@ -38,7 +33,6 @@ const MIN_QUERY = 3;
 /** "Look up a code": scan any QR label (or type the end of it when it won't scan) and open everything known
  *  about that unit. The camera opens straight away, since scanning is why someone came here. */
 export default function LookupScreen() {
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const offline = useNetworkState().isConnected === false;
   const [scanning, setScanning] = useState(true);
@@ -70,37 +64,22 @@ export default function LookupScreen() {
   );
 
   return (
-    <Screen>
-      <Header title="Look up a code" leading="back" />
-
-      <Card style={styles.hero}>
-        <IconTile name="maximize" tint="primarySoft" color="primary" size={56} />
-        <AppText variant="h2" style={styles.centre}>
-          Scan a QR code
-        </AppText>
-        <AppText variant="caption" color="muted" style={styles.centre}>
-          See what it is, where it is and how much is left, the purchase it came from, and every move and use.
-        </AppText>
-        <View style={styles.cta}>
-          <Button label="Scan a code" block onPress={() => setScanning(true)} />
-        </View>
-      </Card>
-
-      <Card style={styles.gap}>
-        <AppText variant="bodyStrong">Label won&apos;t scan?</AppText>
-        <AppText variant="caption" color="muted">
-          Type the characters printed under the code. The last few are enough.
-        </AppText>
-        <View style={styles.field}>
-          <TextField
-            label="Code"
-            value={query}
-            onChangeText={setQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="e.g. 3d4e5f6"
-          />
-        </View>
+    <FormScreen
+      title="Look up a code"
+      leading="back"
+      hint="See what it is, where it is and how much is left, the purchase it came from, and every move and use."
+      submit={{ label: 'Scan a code', icon: 'camera', onPress: () => setScanning(true) }}
+    >
+      <FormCard title="Label won't scan?">
+        <TextField
+          label="Code"
+          value={query}
+          onChangeText={setQuery}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="e.g. 3d4e5f6"
+          helper="Type the characters printed under the code. The last few are enough."
+        />
         {trimmed.length >= MIN_QUERY ? (
           search.isPending ? (
             <Skeleton height={56} />
@@ -112,35 +91,21 @@ export default function LookupScreen() {
               No code matches “{trimmed}”.
             </AppText>
           ) : (
-            search.data!.results.map((u, i) => {
+            search.data!.results.map((u) => {
               const item = u.purchase_item?.item ?? null;
               return (
-                <Pressable
+                <CodeRow
                   key={u.id}
+                  icon={item ? categoryIcon(item.category) : 'maximize'}
+                  title={item?.name ?? 'Unlinked code'}
+                  note={`${codeTail(u.id)} · ${unitStatus(u.status, item?.category ?? null).label}`}
                   onPress={() => open(u.id)}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.result,
-                    i > 0 && { borderTopWidth: 1, borderTopColor: theme.line },
-                    pressed && { opacity: 0.7 },
-                  ]}
-                >
-                  <IconTile name={item ? categoryIcon(item.category) : 'maximize'} tint="surfaceAlt" color="muted" size={32} />
-                  <View style={styles.flex}>
-                    <AppText variant="bodyStrong" numberOfLines={1}>
-                      {item?.name ?? 'Unlinked code'}
-                    </AppText>
-                    <AppText variant="caption" color="muted">
-                      {codeTail(u.id)} · {unitStatus(u.status, item?.category ?? null).label}
-                    </AppText>
-                  </View>
-                  <Icon name="chevron-right" size={20} color="muted" />
-                </Pressable>
+                />
               );
             })
           )
         ) : null}
-      </Card>
+      </FormCard>
 
       {/* Mounted only while open: each scan starts a fresh session, so the same code can be looked up again. */}
       {scanning ? (
@@ -160,16 +125,6 @@ export default function LookupScreen() {
           }}
         />
       ) : null}
-    </Screen>
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  hero: { alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.md, paddingVertical: Spacing.xl },
-  centre: { textAlign: 'center' },
-  cta: { alignSelf: 'stretch', marginTop: Spacing.md },
-  gap: { marginTop: Spacing.lg, gap: Spacing.sm },
-  field: { marginTop: Spacing.xs },
-  result: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.md },
-});

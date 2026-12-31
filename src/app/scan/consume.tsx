@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 
 import { FormCard } from '@/components/ui/form-card';
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
+import { FormScreen } from '@/components/ui/form-screen';
 import { Button } from '@/components/ui/button';
 import { AppText } from '@/components/ui/text';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
@@ -14,7 +12,6 @@ import { PickerField } from '@/components/ui/picker-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { QrScanner, type ScanLabels } from '@/components/ui/qr-scanner';
 import { OfflineNote, ScanModeField, ScanResults } from '@/components/scan-parts';
-import { Spacing } from '@/constants/theme';
 import { apiFetch, useGetData } from '@/lib/api';
 import { stockLabel, unitsAvailable } from '@/lib/coded-stock';
 import { unitUseBody, type Mode } from '@/lib/scan-actions';
@@ -114,108 +111,105 @@ export default function ConsumeScreen() {
   const canScan = !!house && !batchLoading && !stockLoading && available > 0;
 
   return (
-    <Screen>
-      <Header title="Use an item" leading="back" />
+    <FormScreen
+      title="Use an item"
+      leading="back"
+      submit={
+        offline || nothingHere
+          ? undefined
+          : {
+              label: 'Scan codes',
+              icon: 'camera',
+              disabled: !canScan,
+              reason: house ? undefined : 'Choose the house first.',
+              onPress: () => setScanning(true),
+            }
+      }
+    >
+      <FormCard title="What happened">
+        <SegmentedToggle
+          height={48}
+          options={[
+            { value: 'start', label: 'Start using' },
+            { value: 'finish', label: 'Consumed' },
+          ]}
+          value={action}
+          onChange={(a) => {
+            setAction(a);
+            // The two accept different units (sealed vs sealed + opened), so start a fresh list.
+            setItem(null);
+            session.reset();
+          }}
+        />
+        <AppText variant="caption" color="muted">
+          {action === 'start'
+            ? 'Opening a sealed unit. Nothing is logged as used yet.'
+            : 'The unit is finished. What was left in it is logged as used for this house.'}
+        </AppText>
+      </FormCard>
 
-      <View style={styles.form}>
-        <FormCard title="What happened">
-          <SegmentedToggle
-            height={48}
-            options={[
-              { value: 'start', label: 'Start using' },
-              { value: 'finish', label: 'Consumed' },
-            ]}
-            value={action}
-            onChange={(a) => {
-              setAction(a);
-              // The two accept different units (sealed vs sealed + opened), so start a fresh list.
-              setItem(null);
-              session.reset();
-            }}
-          />
+      <FormCard>
+        <HousePicker
+          label="Used in"
+          value={house}
+          onChange={(h) => {
+            setHouse(h);
+            // What is in stock is per house, so a chosen item may not exist in the new one.
+            setItem(null);
+            session.reset();
+          }}
+        />
+        <BatchResolver houseId={house?.id} />
+        {house && !batchLoading && !balance ? (
           <AppText variant="caption" color="muted">
-            {action === 'start'
-              ? 'Opening a sealed unit. Nothing is logged as used yet.'
-              : 'The unit is finished. What was left in it is logged as used for this house.'}
+            Will be saved without a batch.
           </AppText>
-        </FormCard>
+        ) : null}
+      </FormCard>
 
-        <FormCard>
-          <HousePicker
-            label="Used in"
-            value={house}
-            onChange={(h) => {
-              setHouse(h);
-              // What is in stock is per house, so a chosen item may not exist in the new one.
-              setItem(null);
-              session.reset();
-            }}
-          />
-          <BatchResolver houseId={house?.id} />
-          {house && !batchLoading && !balance ? (
-            <AppText variant="caption" color="muted">
-              Will be saved without a batch.
-            </AppText>
-          ) : null}
-        </FormCard>
-
-        <FormCard title="Which units" hint="Optional">
-          <PickerField
-            label="Item"
-            value={item}
-            options={stock}
-            getKey={(l) => l.item_id}
-            getLabel={(l) => l.item_name}
-            getSubLabel={(l) => (l.in_use ? `${stockLabel(l)} · ${l.in_use} open` : stockLabel(l))}
-            placeholder="Any item"
-            loading={stockLoading}
-            onRetry={stockFailed ? () => void stockQ.refetch() : undefined}
-            disabled={!house}
-            emptyLabel={`Nothing is in ${house?.name ?? 'this house'} yet. Move items here first.`}
-            helper={house ? undefined : 'Choose a house first.'}
-            onChange={(l) => {
-              setItem(l);
-              session.reset();
-            }}
-            onClear={() => {
-              setItem(null);
-              session.reset();
-            }}
-          />
-          <ScanModeField value={mode} onChange={setMode} />
-        </FormCard>
-      </View>
+      <FormCard title="Which units" hint="Optional">
+        <PickerField
+          label="Item"
+          value={item}
+          options={stock}
+          getKey={(l) => l.item_id}
+          getLabel={(l) => l.item_name}
+          getSubLabel={(l) => (l.in_use ? `${stockLabel(l)} · ${l.in_use} open` : stockLabel(l))}
+          placeholder="Any item"
+          loading={stockLoading}
+          onRetry={stockFailed ? () => void stockQ.refetch() : undefined}
+          disabled={!house}
+          emptyLabel={`Nothing is in ${house?.name ?? 'this house'} yet. Move items here first.`}
+          helper={house ? undefined : 'Choose a house first.'}
+          onChange={(l) => {
+            setItem(l);
+            session.reset();
+          }}
+          onClear={() => {
+            setItem(null);
+            session.reset();
+          }}
+        />
+        <ScanModeField value={mode} onChange={setMode} />
+      </FormCard>
 
       {offline ? (
         <OfflineNote what="Recording use" />
-      ) : (
-        <View style={styles.actions}>
-          {nothingHere ? (
-            <FormCard>
-              <AppText variant="bodyStrong">Nothing to use in {house.name} yet.</AppText>
-              <AppText variant="caption" color="muted">
-                A unit has to be moved into the house before it can be used there.
-              </AppText>
-              <Button
-                variant="secondary"
-                label="Move items here"
-                icon="arrow-right"
-                onPress={() => router.push(`/scan/allocate?house_id=${house.id}` as Href)}
-                block
-              />
-            </FormCard>
-          ) : (
-            <>
-              <Button label="Scan codes" icon="camera" disabled={!canScan} onPress={() => setScanning(true)} />
-              {!house ? (
-                <AppText variant="caption" color="muted" style={styles.hint}>
-                  Choose the house first, then scan the units.
-                </AppText>
-              ) : null}
-            </>
-          )}
-        </View>
-      )}
+      ) : nothingHere ? (
+        <FormCard>
+          <AppText variant="bodyStrong">Nothing to use in {house.name} yet.</AppText>
+          <AppText variant="caption" color="muted">
+            A unit has to be moved into the house before it can be used there.
+          </AppText>
+          <Button
+            variant="secondary"
+            label="Move items here"
+            icon="arrow-right"
+            onPress={() => router.push(`/scan/allocate?house_id=${house.id}` as Href)}
+            block
+          />
+        </FormCard>
+      ) : null}
 
       <ScanResults rows={session.rows} done={LABELS[action].done} />
 
@@ -236,12 +230,6 @@ export default function ConsumeScreen() {
         remaining={house ? available : null}
         parallel={session.parallel}
       />
-    </Screen>
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { gap: Spacing.lg, marginTop: Spacing.xs },
-  actions: { marginTop: Spacing.lg, gap: Spacing.sm },
-  hint: { textAlign: 'center' },
-});

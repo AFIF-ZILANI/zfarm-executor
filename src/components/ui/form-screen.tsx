@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -25,19 +25,76 @@ type FormScreenProps = {
   /** Set when any field has been touched — closing then confirms the discard.
    *  No dialog on an untouched form. docs/layout/07-log-mortality.md. */
   dirty?: boolean;
+  /** Replaces the default close, for a screen with its own question before leaving. */
+  onLeave?: () => void;
+  /** Turns the bar's blur off. See WithSubmitBar. */
+  solid?: boolean;
 };
+
+/** Back or ✕ and the title, on the blue header. */
+export function HeroTitle({
+  title,
+  subtitle,
+  leading,
+  leadingLabel,
+  onLeave,
+}: {
+  title: string;
+  subtitle?: string;
+  leading: 'back' | 'close';
+  /** What a screen reader says for the button, when "Back" or "Close" isn't enough. */
+  leadingLabel?: string;
+  onLeave: () => void;
+}) {
+  return (
+    <View style={styles.row}>
+      <HeroButton
+        icon={leading === 'back' ? 'chevron-left' : 'x'}
+        label={leadingLabel ?? (leading === 'back' ? 'Back' : 'Close')}
+        onPress={onLeave}
+      />
+      <View style={styles.flex}>
+        <AppText variant="h1" color="onHero">
+          {title}
+        </AppText>
+        {subtitle ? (
+          <AppText variant="caption" color="onHero">
+            {subtitle}
+          </AppText>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** The fixed blue header of a form or a scanner. What comes after it starts `Radius.sheet` higher, so it shows
+ *  under the round corners. */
+export function FormHeader(props: ComponentProps<typeof HeroTitle>) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={styles.header}>
+      <View style={{ height: insets.top, backgroundColor: theme.hero }} />
+      <Hero compact>
+        <HeroTitle {...props} />
+      </Hero>
+    </View>
+  );
+}
 
 /**
  * The shared spine every log and manager form is built on: close header,
  * scrolling body, glass Save bar. The tab bar is hidden on these routes,
  * so the submit bar owns the bottom. docs/layout/07-log-mortality.md.
  */
-export function FormScreen({ title, hint, children, submit, leading = 'close', dirty }: FormScreenProps) {
-  const theme = useTheme();
-  const insets = useSafeAreaInsets();
+export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, solid }: FormScreenProps) {
   const focused = useIsFocused();
 
   const close = () => {
+    if (onLeave) {
+      onLeave();
+      return;
+    }
     if (!dirty) {
       goBack();
       return;
@@ -53,23 +110,9 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
     // app.json sets softwareKeyboardLayoutMode "pan" and Android slides the focused field above the keyboard.
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {focused ? <StatusBar style="light" /> : null}
-      <WithSubmitBar bar={submit}>
+      <WithSubmitBar bar={submit} solid={solid}>
         {/* The header stays put so ✕ is always in reach; the form scrolls under its round corners. */}
-        <View style={styles.header}>
-          <View style={{ height: insets.top, backgroundColor: theme.hero }} />
-          <Hero compact>
-            <View style={styles.row}>
-              <HeroButton
-                icon={leading === 'back' ? 'chevron-left' : 'x'}
-                label={leading === 'back' ? 'Back' : 'Close'}
-                onPress={close}
-              />
-              <AppText variant="h1" color="onHero" style={styles.flex}>
-                {title}
-              </AppText>
-            </View>
-          </Hero>
-        </View>
+        <FormHeader title={title} leading={leading} onLeave={close} />
 
         <View style={styles.under}>
           <Screen edges={[]}>

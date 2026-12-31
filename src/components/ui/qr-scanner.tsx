@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { AppText } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
+import { FormHeader } from '@/components/ui/form-screen';
 import { Icon } from '@/components/ui/icon';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -31,6 +32,15 @@ const SLOW_MS = 2500;
 // Codes with the server at once when scanning straight through (no Confirm card). Each is a lookup plus a
 // write; one at a time, a fast operator outran the network and codes read meanwhile were thrown away.
 const PARALLEL = 4;
+
+/** The four corner marks of the square a code has to be inside. */
+const EDGE = 4;
+const CORNERS = [
+  { top: 0, left: 0, borderTopWidth: EDGE, borderLeftWidth: EDGE, borderTopLeftRadius: Radius.card },
+  { top: 0, right: 0, borderTopWidth: EDGE, borderRightWidth: EDGE, borderTopRightRadius: Radius.card },
+  { bottom: 0, left: 0, borderBottomWidth: EDGE, borderLeftWidth: EDGE, borderBottomLeftRadius: Radius.card },
+  { bottom: 0, right: 0, borderBottomWidth: EDGE, borderRightWidth: EDGE, borderBottomRightRadius: Radius.card },
+];
 
 const tail = (id: string) => `…${id.slice(-7)}`;
 
@@ -128,6 +138,7 @@ export function QrScanner({
   parallel = false,
 }: QrScannerProps) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [flash, setFlash] = useState<null | { state: 'ok' | 'warn' | 'error'; text: string }>(null);
   // A code the camera has read and the server hasn't answered for yet.
@@ -340,229 +351,216 @@ export function QrScanner({
   // in view, and an error buzz right after its success reads as if that one failed.
   const full = remaining !== null && remaining <= 0;
   // A code already with the server counts as taken: don't keep reading once the last slot is in flight.
+  const frameColor = flash ? flashColor(flash, theme) : checking ? theme.info : full ? theme.primary : '#FFFFFF';
 
   return (
-    <Modal visible={open} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.root, { backgroundColor: '#000' }]}>
-        <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
-          <View style={styles.header}>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Stop scanning"
-              style={styles.close}
+    <Modal
+      visible={open}
+      animationType="slide"
+      onRequestClose={onClose}
+      // Both, so the blue header and the panel reach the real edges of the screen.
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
+      {/* Edge to edge, Android no longer lifts the window for the keyboard: this keeps the price box above it. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.root}>
+        <FormHeader
+          title={context}
+          subtitle={`${linked} ${labels.done}${remaining !== null ? ` · ${remaining} left` : ''}`}
+          leading="close"
+          leadingLabel="Stop scanning"
+          onLeave={onClose}
+        />
+
+        <View
+          style={styles.viewport}
+          onLayout={(e) => {
+            view.current = e.nativeEvent.layout;
+            setSide(frameSide(e.nativeEvent.layout));
+          }}
+        >
+          {offline ? (
+            <Blocked
+              icon="wifi-off"
+              title={labels.offlineTitle}
+              body={labels.offlineBody}
+            />
+          ) : !permission ? (
+            <Blocked icon="camera" title="Starting the camera…" />
+          ) : !permission.granted ? (
+            <Blocked
+              icon="camera-off"
+              title="Camera access is off."
+              body="ZeroD Farms needs the camera to read the code printed on each unit."
+              action={{ label: 'Allow camera', onPress: () => void requestPermission() }}
+            />
+          ) : (
+            <>
+              <CameraView
+                style={StyleSheet.absoluteFill}
+                facing="back"
+                zoom={zoom}
+                enableTorch={torch}
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={full ? undefined : onDetected}
+              />
+              <View style={styles.reticle} pointerEvents="none">
+                <View style={{ width: side, height: side }}>
+                  {CORNERS.map((corner, i) => (
+                    <View key={i} style={[styles.corner, corner, { borderColor: frameColor }]} />
+                  ))}
+                </View>
+              </View>
+              <View style={styles.zoom}>
+                <Pressable
+                  onPress={() => setTorch((t) => !t)}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: torch }}
+                  accessibilityLabel="Torch"
+                  style={[styles.zoomButton, torch && { backgroundColor: theme.warning }]}
+                >
+                  <Icon name={torch ? 'zap' : 'zap-off'} size={24} color={torch ? 'onPrimary' : 'onHero'} />
+                </Pressable>
+                <Pressable
+                  onPress={() => stepZoom(-ZOOM_STEP)}
+                  disabled={zoom <= 0}
+                  accessibilityRole="button"
+                  accessibilityLabel="Zoom out"
+                  style={[styles.zoomButton, zoom <= 0 && styles.zoomDisabled]}
+                >
+                  <Icon name="zoom-out" size={24} color="onHero" />
+                </Pressable>
+                <Pressable
+                  onPress={() => stepZoom(ZOOM_STEP)}
+                  disabled={zoom >= ZOOM_MAX}
+                  accessibilityRole="button"
+                  accessibilityLabel="Zoom in"
+                  style={[styles.zoomButton, zoom >= ZOOM_MAX && styles.zoomDisabled]}
+                >
+                  <Icon name="zoom-in" size={24} color="onHero" />
+                </Pressable>
+              </View>
+            </>
+          )}
+
+          {flash ? (
+            <View
+              style={[
+                styles.flash,
+                { backgroundColor: flashColor(flash, theme) },
+              ]}
             >
-              <Icon name="x" size={24} color="onPrimary" />
-            </Pressable>
-            <View style={styles.flex}>
-              <AppText variant="bodyStrong" style={styles.onDark} numberOfLines={1}>
-                {context}
-              </AppText>
-              <AppText variant="caption" style={styles.onDarkMuted}>
-                {linked} {labels.done}
-                {remaining !== null ? ` · ${remaining} left` : ''}
+              <Icon
+                name={flash.state === 'ok' ? 'check' : flash.state === 'warn' ? 'rotate-cw' : 'alert-circle'}
+                size={20}
+                color="onPrimary"
+              />
+              <AppText variant="label" color="onPrimary" style={styles.flex} numberOfLines={2}>
+                {flash.text}
               </AppText>
             </View>
-          </View>
+          ) : checking ? (
+            <View
+              style={[styles.flash, { backgroundColor: checking.slow ? theme.warning : theme.info }]}
+              accessibilityLiveRegion="polite"
+            >
+              <ActivityIndicator color={theme.onPrimary} />
+              <AppText variant="label" color="onPrimary" style={styles.flex} numberOfLines={2}>
+                {checking.slow
+                  ? `Read ${checking.label} — slow connection, still waiting for the server`
+                  : `Read ${checking.label} — checking…`}
+              </AppText>
+            </View>
+          ) : full ? (
+            <View style={[styles.flash, { backgroundColor: theme.primary }]} accessibilityLiveRegion="polite">
+              <Icon name="check-circle" size={20} color="onPrimary" />
+              <AppText variant="label" color="onPrimary" style={styles.flex} numberOfLines={2}>
+                {labels.full}
+              </AppText>
+            </View>
+          ) : null}
+        </View>
 
-          <View
-            style={styles.viewport}
-            onLayout={(e) => {
-              view.current = e.nativeEvent.layout;
-              setSide(frameSide(e.nativeEvent.layout));
-            }}
-          >
-            {offline ? (
-              <Blocked
-                icon="wifi-off"
-                title={labels.offlineTitle}
-                body={labels.offlineBody}
-              />
-            ) : !permission ? (
-              <Blocked icon="camera" title="Starting the camera…" />
-            ) : !permission.granted ? (
-              <Blocked
-                icon="camera-off"
-                title="Camera access is off."
-                body="ZeroD Farms needs the camera to read the code printed on each unit."
-                action={{ label: 'Allow camera', onPress: () => void requestPermission() }}
-              />
-            ) : (
-              <>
-                <CameraView
-                  style={StyleSheet.absoluteFill}
-                  facing="back"
-                  zoom={zoom}
-                  enableTorch={torch}
-                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                  onBarcodeScanned={full ? undefined : onDetected}
-                />
-                <View style={styles.reticle} pointerEvents="none">
-                  <View
-                    style={[
-                      styles.frame,
-                      {
-                        width: side,
-                        height: side,
-                        borderColor: flash
-                          ? flashColor(flash, theme)
-                          : checking
-                            ? theme.info
-                            : full
-                              ? theme.primary
-                              : flashColor(null, theme),
-                      },
-                    ]}
-                  />
-                </View>
-                <View style={styles.zoom}>
-                  <Pressable
-                    onPress={() => setTorch((t) => !t)}
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: torch }}
-                    accessibilityLabel="Torch"
-                    style={[styles.zoomButton, torch && { backgroundColor: theme.warning }]}
-                  >
-                    <Icon name={torch ? 'zap' : 'zap-off'} size={22} color="onPrimary" />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => stepZoom(-ZOOM_STEP)}
-                    disabled={zoom <= 0}
-                    accessibilityRole="button"
-                    accessibilityLabel="Zoom out"
-                    style={[styles.zoomButton, zoom <= 0 && styles.zoomDisabled]}
-                  >
-                    <Icon name="zoom-out" size={22} color="onPrimary" />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => stepZoom(ZOOM_STEP)}
-                    disabled={zoom >= ZOOM_MAX}
-                    accessibilityRole="button"
-                    accessibilityLabel="Zoom in"
-                    style={[styles.zoomButton, zoom >= ZOOM_MAX && styles.zoomDisabled]}
-                  >
-                    <Icon name="zoom-in" size={22} color="onPrimary" />
-                  </Pressable>
-                </View>
-              </>
-            )}
-
-            {flash ? (
-              <View
-                style={[
-                  styles.flash,
-                  { backgroundColor: flashColor(flash, theme) },
-                ]}
-              >
-                <Icon
-                  name={flash.state === 'ok' ? 'check' : flash.state === 'warn' ? 'rotate-cw' : 'alert-circle'}
-                  size={20}
-                  color="onPrimary"
-                />
-                <AppText variant="label" color="onPrimary" style={styles.flex} numberOfLines={2}>
-                  {flash.text}
-                </AppText>
-              </View>
-            ) : checking ? (
-              <View
-                style={[styles.flash, { backgroundColor: checking.slow ? theme.warning : theme.info }]}
-                accessibilityLiveRegion="polite"
-              >
-                <ActivityIndicator color="#FFFFFF" />
-                <AppText variant="label" color="onPrimary" style={styles.flex} numberOfLines={2}>
-                  {checking.slow
-                    ? `Read ${checking.label} — slow connection, still waiting for the server`
-                    : `Read ${checking.label} — checking…`}
-                </AppText>
-              </View>
-            ) : full ? (
-              <View style={[styles.flash, { backgroundColor: theme.primary }]} accessibilityLiveRegion="polite">
-                <Icon name="check-circle" size={20} color="onPrimary" />
-                <AppText variant="label" color="onPrimary" style={styles.flex} numberOfLines={2}>
-                  {labels.full}
-                </AppText>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={[styles.panel, { backgroundColor: theme.surface }]}>
+        <View style={[styles.panel, { backgroundColor: theme.surface, paddingBottom: insets.bottom + Spacing.md }]}>
+          {linked > 0 && !pending && !overlay ? (
             <View style={styles.panelHead}>
               <AppText variant="eyebrow" color="muted">
                 This session
               </AppText>
-              <AppText variant="figure" color={linked > 0 ? 'success' : 'muted'}>
+              <AppText variant="figure" color="success">
                 {linked}
               </AppText>
             </View>
+          ) : null}
 
-            {pending ? (
-              <View style={styles.pending}>
-                <AppText variant="h2">{pending.title}</AppText>
-                {pending.subtitle ? (
-                  <AppText variant="data" color="muted">
-                    {pending.subtitle}
+          {pending ? (
+            <View style={styles.pending}>
+              <AppText variant="h2">{pending.title}</AppText>
+              {pending.subtitle ? (
+                <AppText variant="data" color="muted">
+                  {pending.subtitle}
+                </AppText>
+              ) : null}
+              {pending.details.map((d) => (
+                <View key={d.label} style={styles.detail}>
+                  <AppText variant="label" color="muted" style={styles.detailLabel}>
+                    {d.label}
                   </AppText>
-                ) : null}
-                {pending.details.map((d) => (
-                  <View key={d.label} style={styles.detail}>
-                    <AppText variant="label" color="muted" style={styles.detailLabel}>
-                      {d.label}
-                    </AppText>
-                    <AppText variant="body" style={styles.flex}>
-                      {d.value}
-                    </AppText>
-                  </View>
-                ))}
-                <Button label={pending.confirmLabel} onPress={() => void confirm(pending)} loading={pending.busy} />
-                <Button variant="ghost" label="Cancel" onPress={() => cancel(pending)} disabled={pending.busy} block />
-              </View>
-            ) : overlay ? (
-              <View style={styles.pending}>{overlay}</View>
-            ) : (
-              <>
-                {rows.length === 0 ? (
-                  <AppText variant="caption" color="muted">
-                    {labels.hint}
+                  <AppText variant="body" style={styles.flex}>
+                    {d.value}
                   </AppText>
-                ) : (
-                  <ScrollView style={styles.rows} keyboardShouldPersistTaps="handled">
-                    {rows.map((row, i) => (
-                      <View key={`${row.id}-${i}`} style={styles.row}>
-                        <Icon
-                          name={row.state === 'ok' ? 'check-circle' : 'alert-circle'}
-                          size={16}
-                          color={row.state === 'ok' ? 'success' : 'critical'}
-                        />
-                        <AppText variant="data" color={row.state === 'ok' ? 'ink' : 'muted'}>
-                          {row.label}
-                        </AppText>
-                        {row.message ? (
-                          <AppText variant="caption" color="critical" style={styles.flex} numberOfLines={1}>
-                            {row.message}
-                          </AppText>
-                        ) : null}
-                      </View>
-                    ))}
-                  </ScrollView>
-                )}
-
-                <View style={styles.done}>
-                  <Button label="Done" onPress={onClose} />
                 </View>
-              </>
-            )}
-          </View>
-        </SafeAreaView>
-      </View>
+              ))}
+              <View style={styles.confirm}>
+                <Button label={pending.confirmLabel} onPress={() => void confirm(pending)} loading={pending.busy} />
+              </View>
+              <Button variant="ghost" label="Cancel" onPress={() => cancel(pending)} disabled={pending.busy} block />
+            </View>
+          ) : overlay ? (
+            <View style={styles.pending}>{overlay}</View>
+          ) : (
+            <>
+              {rows.length === 0 ? (
+                <AppText variant="caption" color="muted">
+                  {labels.hint}
+                </AppText>
+              ) : (
+                <ScrollView style={styles.rows} keyboardShouldPersistTaps="handled">
+                  {rows.map((row, i) => (
+                    <View key={`${row.id}-${i}`} style={styles.row}>
+                      <Icon
+                        name={row.state === 'ok' ? 'check-circle' : 'alert-circle'}
+                        size={16}
+                        color={row.state === 'ok' ? 'success' : 'critical'}
+                      />
+                      <AppText variant="data" color={row.state === 'ok' ? 'ink' : 'muted'}>
+                        {row.label}
+                      </AppText>
+                      {row.message ? (
+                        <AppText variant="caption" color="critical" style={styles.flex} numberOfLines={1}>
+                          {row.message}
+                        </AppText>
+                      ) : null}
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
+
+              <View style={styles.done}>
+                <Button label="Done" onPress={onClose} />
+              </View>
+            </>
+          )}
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 function flashColor(
-  flash: { state: 'ok' | 'warn' | 'error' } | null,
+  flash: { state: 'ok' | 'warn' | 'error' },
   theme: ReturnType<typeof useTheme>,
 ) {
-  if (!flash) return 'rgba(255,255,255,0.6)';
   if (flash.state === 'ok') return theme.primary;
   // A duplicate is "you already did that", not bad news — amber, per the
   // status vocabulary in docs/design.md §2.4.
@@ -582,8 +580,8 @@ function Blocked({
 }) {
   return (
     <View style={styles.blocked}>
-      <Icon name={icon} size={32} color="onPrimary" />
-      <AppText variant="h2" style={styles.onDark}>
+      <Icon name={icon} size={32} color="onHero" />
+      <AppText variant="h2" color="onHero" style={styles.centre}>
         {title}
       </AppText>
       {body ? (
@@ -601,20 +599,13 @@ function Blocked({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1, backgroundColor: '#000' },
   flex: { flex: 1 },
   centre: { textAlign: 'center' },
-  onDark: { color: '#FFFFFF' },
   onDarkMuted: { color: 'rgba(255,255,255,0.72)' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  viewport: { flex: 1, overflow: 'hidden' },
+  // Runs under the round corners of the header and the panel by the same amount, so its middle, where codes are
+  // read, stays the middle of what is seen.
+  viewport: { flex: 1, overflow: 'hidden', marginVertical: -Radius.sheet },
   reticle: {
     position: 'absolute',
     top: 0,
@@ -624,27 +615,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  frame: { borderWidth: 3, borderRadius: Radius.card },
-  // Torch and zoom, top-right, clear of the flash banner along the bottom.
-  zoom: { position: 'absolute', top: Spacing.md, right: Spacing.md, gap: Spacing.sm },
+  corner: { position: 'absolute', width: 48, height: 48 },
+  // Torch and zoom, in a row at the top right: above the square, and clear of the flash banner at the bottom.
+  zoom: { position: 'absolute', top: Radius.sheet + Spacing.md, right: Spacing.md, flexDirection: 'row', gap: Spacing.sm },
   zoomButton: {
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: Radius.control,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    // Glass without the blur: a live camera picture can't be blurred.
+    backgroundColor: 'rgba(12,24,42,0.56)',
   },
   zoomDisabled: { opacity: 0.4 },
   flash: {
     position: 'absolute',
     left: Spacing.lg,
     right: Spacing.lg,
-    bottom: Spacing.lg,
+    bottom: Radius.sheet + Spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    minHeight: 52,
+    minHeight: 56,
+    paddingVertical: Spacing.sm,
     paddingHorizontal: Spacing.lg,
     borderRadius: Radius.card,
   },
@@ -668,6 +663,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.xs },
   done: { marginTop: Spacing.xs },
   pending: { gap: Spacing.sm },
+  confirm: { marginTop: Spacing.sm },
   detail: { flexDirection: 'row', gap: Spacing.sm },
   detailLabel: { width: 72 },
 });

@@ -24,6 +24,8 @@ export type SubmitBarProps = {
   secondary?: { label: string; onPress: () => void; destructive?: boolean };
   /** What's still missing, shown over a disabled button so it never just sits grey ("Pick a house"). */
   reason?: string;
+  /** Ends something that is running (stop a count): red. */
+  destructive?: boolean;
 };
 
 /**
@@ -31,20 +33,38 @@ export type SubmitBarProps = {
  * The bar has to be a sibling of what it blurs, so this wraps the screen. Its height goes out as TabBarSpace,
  * which <Screen> and <Page> already leave free under their content. No `bar`, no room taken.
  */
-export function WithSubmitBar({ bar, children }: { bar?: SubmitBarProps; children: ReactNode }) {
+export function WithSubmitBar({
+  bar,
+  solid,
+  children,
+}: {
+  bar?: SubmitBarProps;
+  /** No blur, for a screen with live video: Android draws video outside the view tree, where a blur can black it out. */
+  solid?: boolean;
+  children: ReactNode;
+}) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [target, setTarget] = useState<GlassTargetView | null>(null);
   const [height, setHeight] = useState(0);
   const bottom = tabBarBottom(insets.bottom);
 
+  const fill = [styles.flex, { backgroundColor: theme.ground }];
+  const body = (
+    <TabBarSpace.Provider value={bar ? bottom + height + Spacing.md : insets.bottom}>{children}</TabBarSpace.Provider>
+  );
+
   return (
     <View style={styles.flex}>
-      <BlurTargetView ref={setTarget} style={[styles.flex, { backgroundColor: theme.ground }]}>
-        <TabBarSpace.Provider value={bar ? bottom + height + Spacing.md : insets.bottom}>{children}</TabBarSpace.Provider>
-      </BlurTargetView>
+      {solid ? (
+        <View style={fill}>{body}</View>
+      ) : (
+        <BlurTargetView ref={setTarget} style={fill}>
+          {body}
+        </BlurTargetView>
+      )}
       {bar ? (
-        <GlassTarget.Provider value={target}>
+        <GlassTarget.Provider value={solid ? null : target}>
           <View style={[styles.bar, { bottom }]} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
             <SubmitBar {...bar} />
           </View>
@@ -54,7 +74,7 @@ export function WithSubmitBar({ bar, children }: { bar?: SubmitBarProps; childre
   );
 }
 
-function SubmitBar({ label, onPress, disabled, loading, icon, secondary, reason }: SubmitBarProps) {
+function SubmitBar({ label, onPress, disabled, loading, icon, secondary, reason, destructive }: SubmitBarProps) {
   return (
     <Glass tone="panel" radius={Radius.sheet} style={styles.panel}>
       {secondary ? <Button variant="ghost" label={secondary.label} onPress={secondary.onPress} block /> : null}
@@ -63,7 +83,14 @@ function SubmitBar({ label, onPress, disabled, loading, icon, secondary, reason 
           {reason}
         </AppText>
       ) : null}
-      <Button label={label} onPress={onPress} disabled={disabled} loading={loading} icon={icon} />
+      <Button
+        variant={destructive ? 'destructive' : 'primary'}
+        label={label}
+        onPress={onPress}
+        disabled={disabled}
+        loading={loading}
+        icon={icon}
+      />
     </Glass>
   );
 }

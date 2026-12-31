@@ -163,10 +163,10 @@ export function RowIcon({
   tone = 'primary',
 }: {
   icon: ComponentProps<typeof Feather>['name'];
-  tone?: 'primary' | 'warning' | 'critical';
+  tone?: 'primary' | 'success' | 'warning' | 'critical';
 }) {
   const theme = useTheme();
-  const fill = { primary: 'bg-primary/10', warning: 'bg-warningFill', critical: 'bg-errorFill' }[tone];
+  const fill = { primary: 'bg-primary/10', success: 'bg-success/10', warning: 'bg-warningFill', critical: 'bg-errorFill' }[tone];
   return (
     <View className={`items-center justify-center rounded-control ${fill}`} style={{ width: 48, height: 48 }}>
       <Feather name={icon} size={24} color={theme[tone]} />
