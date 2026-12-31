@@ -1,24 +1,24 @@
-import { useState, type ComponentProps } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+/** @jsxImportSource nativewind */
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import Feather from '@expo/vector-icons/Feather';
 import * as Clipboard from 'expo-clipboard';
 
-import { InfoCard, InfoRow, openLink } from '@/components/profile-parts';
-import { categoryIcon } from '@/components/stock-item-row';
+import { InfoRow, openLink } from '@/components/profile-parts';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Header } from '@/components/ui/header';
-import { Icon, IconTile, type IconName } from '@/components/ui/icon';
-import { Screen } from '@/components/ui/screen';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import type { IconName } from '@/components/ui/icon';
+import { Divider, HeroBar, ListCard, Page, RowIcon, SectionHead, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AppText } from '@/components/ui/text';
-import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useGetData } from '@/lib/api';
 import { formatMoney, formatRelative, formatTime } from '@/lib/format';
 import { tick } from '@/lib/haptics';
-import { codeTail } from '@/lib/house-stock';
+import { goBack } from '@/lib/nav';
 import { formatDate, humanise } from '@/lib/profile-format';
 import { formatBalance } from '@/lib/stock-summary';
 import {
@@ -32,14 +32,6 @@ import {
 } from '@/lib/unit-profile';
 import { useNow } from '@/lib/use-now';
 
-const TONE: Record<'success' | 'info' | 'warning' | 'critical' | 'neutral', { fg: ThemeColor; bg: ThemeColor }> = {
-  success: { fg: 'success', bg: 'tintGreen' },
-  info: { fg: 'info', bg: 'tintBlue' },
-  warning: { fg: 'warning', bg: 'tintAmber' },
-  critical: { fg: 'critical', bg: 'tintRed' },
-  neutral: { fg: 'muted', bg: 'surfaceAlt' },
-};
-
 /** "2 Nov 2026 · 14:30" for an instant. */
 const stamp = (iso: string) => `${formatDate(iso) ?? ''} · ${formatTime(iso)}`;
 
@@ -49,19 +41,13 @@ export default function StockUnitScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const [now, setNow] = useNow();
-  const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
   const q = useGetData<UnitProfile>(`/stock-units/${id}/profile`, ['stock-unit-profile', id]);
   const p = q.data;
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      setNow(new Date());
-      await q.refetch();
-    } finally {
-      setRefreshing(false);
-    }
+  const refresh = () => {
+    setNow(new Date());
+    return q.refetch();
   };
 
   const copy = async () => {
@@ -71,141 +57,131 @@ export default function StockUnitScreen() {
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const body = () => {
-    if (q.isPending) return <Skeleton height={320} />;
-    if (q.isError && !p)
-      return (
-        <Card>
+  if (!p) {
+    return (
+      <Page hero={<HeroTitle title="Item details" leading="back" onLeave={goBack} />} onRefresh={refresh}>
+        <StateCard>
+          {q.isError ? (
+            <LoadFailed what="this code" onRetry={() => void q.refetch()} />
+          ) : (
+            <View className="gap-6 p-4">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} height={48} />
+              ))}
+            </View>
+          )}
+        </StateCard>
+      </Page>
+    );
+  }
+
+  const category = p.item?.category ?? null;
+  const status = unitStatus(p.status, category);
+  const left = unitLeft(p);
+  const expiry = expiryState(p.lot?.expiration_date ?? null, now);
+
+  // What it is, its state, how much is left, and the code to copy.
+  const hero = (
+    <>
+      <HeroTitle
+        title={p.item?.name ?? 'Unlinked code'}
+        subtitle={category ? humanise(category) : undefined}
+        leading="back"
+        onLeave={goBack}
+      />
+      <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+        <View className="p-4">
+          <Text className="font-body-semibold text-figure text-onHero">{status.label}</Text>
+          {left ? (
+            <>
+              <Text className="mb-4 font-body text-caption text-onHero">{left.text} left</Text>
+              <HeroBar ratio={left.share} />
+            </>
+          ) : null}
+        </View>
+        <View className="mx-4 h-px bg-onHero/30" />
+        <Pressable
+          onPress={() => void copy()}
+          accessibilityRole="button"
+          accessibilityLabel={copied ? 'Copied' : 'Copy the full code'}
+          className="min-h-tap flex-row items-center gap-4 px-4 active:opacity-70"
+        >
+          <Text className="flex-1 font-body text-caption text-onHero" numberOfLines={1} ellipsizeMode="middle">
+            {id}
+          </Text>
+          <Feather name={copied ? 'check' : 'copy'} size={16} color={theme.onHero} />
+          <Text className="font-body-medium text-caption text-onHero">{copied ? 'Copied' : 'Copy'}</Text>
+        </Pressable>
+      </Glass>
+    </>
+  );
+
+  return (
+    <Page hero={hero} onRefresh={refresh}>
+      {expiry ? (
+        <View
+          className={`mt-6 flex-row items-center gap-4 rounded p-4 ${
+            expiry.tone === 'critical' ? 'bg-errorFill' : 'bg-warningFill'
+          }`}
+        >
+          <Feather name="alert-triangle" size={24} color={expiry.tone === 'critical' ? theme.critical : theme.warning} />
+          <Text
+            className={`flex-1 font-body-medium text-body ${expiry.tone === 'critical' ? 'text-error' : 'text-warning'}`}
+          >
+            {expiry.label}. Check before using.
+          </Text>
+        </View>
+      ) : null}
+
+      {!p.item ? (
+        <StateCard>
           <EmptyState
             compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load this code."
-            body="Check your connection and try again."
-            action={{ label: 'Retry', onPress: () => void q.refetch() }}
+            icon="link"
+            tint="tintAmber"
+            title="This code isn't linked to a purchase yet."
+            body="A manager links printed codes to a delivery with Link items. Until then there's nothing else to show."
           />
-        </Card>
-      );
-    if (!p) return null;
-
-    const category = p.item?.category ?? null;
-    const status = unitStatus(p.status, category);
-    const tone = TONE[status.tone];
-    const left = unitLeft(p);
-    const expiry = expiryState(p.lot?.expiration_date ?? null, now);
-
-    return (
-      <>
-        {/* What it is, its state, and the code to copy. */}
-        <Card style={styles.hero}>
-          <View style={styles.heroTop}>
-            <IconTile name={p.item ? categoryIcon(p.item.category) : 'maximize'} tint="primarySoft" color="primary" size={56} />
-            <View style={styles.flex}>
-              <AppText variant="h2" numberOfLines={3}>
-                {p.item?.name ?? 'Unlinked code'}
-              </AppText>
-              <View style={styles.chips}>
-                {p.item ? <Chip label={humanise(p.item.category)} fg="muted" bg="surfaceAlt" /> : null}
-                <Chip label={status.label} fg={tone.fg} bg={tone.bg} dot />
-              </View>
-            </View>
-          </View>
-
-          <Pressable
-            onPress={() => void copy()}
-            accessibilityRole="button"
-            accessibilityLabel="Copy the full code"
-            style={({ pressed }) => [styles.code, { backgroundColor: theme.surfaceAlt }, pressed && { opacity: 0.7 }]}
-          >
-            <Icon name="maximize" size={18} color="muted" />
-            <View style={styles.flex}>
-              <AppText variant="caption" color="muted">
-                Code
-              </AppText>
-              <AppText variant="data" numberOfLines={1} ellipsizeMode="middle">
-                {id}
-              </AppText>
-            </View>
-            <View style={[styles.copy, { backgroundColor: copied ? theme.tintGreen : theme.primarySoft }]}>
-              <Icon name={copied ? 'check' : 'copy'} size={16} color={copied ? 'success' : 'primary'} />
-              <AppText variant="label" color={copied ? 'success' : 'primary'}>
-                {copied ? 'Copied' : 'Copy'}
-              </AppText>
-            </View>
-          </Pressable>
-
-          {left ? (
-            <View style={styles.left}>
-              <View style={styles.leftHead}>
-                <AppText variant="label" color="muted">
-                  Left in this unit
-                </AppText>
-                <AppText variant="bodyStrong">{left.text}</AppText>
-              </View>
-              <View style={[styles.track, { backgroundColor: theme.line }]}>
-                <View
-                  style={[
-                    styles.fill,
-                    {
-                      width: `${Math.round(left.share * 100)}%`,
-                      backgroundColor: left.share <= 0.2 ? theme.warning : theme.success,
-                    },
-                  ]}
-                />
-              </View>
-            </View>
-          ) : null}
-        </Card>
-
-        {expiry ? (
-          <Banner icon="alert-triangle" fg={TONE[expiry.tone].fg} bg={TONE[expiry.tone].bg} text={`${expiry.label} — check before using.`} />
-        ) : null}
-
-        {!p.item ? (
-          <Card style={styles.gap}>
-            <EmptyState
-              compact
-              icon="link"
-              tint="tintAmber"
-              title="This code isn't linked to a purchase yet."
-              body="A manager links printed codes to a delivery with Link items. Until then there's nothing else to show."
-            />
-          </Card>
-        ) : (
-          <>
-            {p.location ? (
-              <Card style={styles.gap}>
-                <View style={styles.where}>
-                  <IconTile
-                    name={p.location.type === 'HOUSE' ? 'home' : 'archive'}
-                    tint={p.location.type === 'HOUSE' ? 'tintGreen' : 'tintBlue'}
-                    color={p.location.type === 'HOUSE' ? 'success' : 'info'}
-                  />
-                  <View style={styles.flex}>
-                    <AppText variant="caption" color="muted">
-                      {p.status === 'CONSUMED' || p.status === 'DISPOSED' || p.status === 'SOLD' ? 'Last seen at' : 'Where it is now'}
-                    </AppText>
-                    <AppText variant="bodyStrong">{p.location.name}</AppText>
+        </StateCard>
+      ) : (
+        <>
+          {p.location ? (
+            <>
+              <SectionHead
+                title={
+                  p.status === 'CONSUMED' || p.status === 'DISPOSED' || p.status === 'SOLD'
+                    ? 'Last seen at'
+                    : 'Where it is now'
+                }
+              />
+              <ListCard>
+                <View className="flex-row items-center gap-4 p-4">
+                  <RowIcon icon={p.location.type === 'HOUSE' ? 'home' : 'archive'} />
+                  <View className="flex-1">
+                    <Text className="font-body-medium text-body text-ink">{p.location.name}</Text>
                     {p.location.since ? (
-                      <AppText variant="caption" color="muted">
+                      <Text className="font-body text-caption text-muted">
                         {p.location.type === 'HOUSE' ? 'Arrived' : 'Since'} {formatRelative(p.location.since)}
-                      </AppText>
+                      </Text>
                     ) : null}
                   </View>
                 </View>
                 {p.asset ? (
-                  <View style={[styles.assetRow, { borderTopColor: theme.line }]}>
-                    <Icon name="tool" size={16} color="muted" />
-                    <AppText variant="caption" color="muted" style={styles.flex}>
-                      Equipment record: {p.asset.name} · {humanise(p.asset.status)}
-                    </AppText>
-                  </View>
+                  <>
+                    <Divider />
+                    <Text className="p-4 font-body text-caption text-muted">
+                      Equipment record: {p.asset.name}, {humanise(p.asset.status).toLowerCase()}
+                    </Text>
+                  </>
                 ) : null}
-              </Card>
-            ) : null}
+              </ListCard>
+            </>
+          ) : null}
 
-            {p.purchase && p.lot ? (
-              <InfoCard title="Purchase">
+          {p.purchase && p.lot ? (
+            <>
+              <SectionHead title="Purchase" />
+              <ListCard>
                 <InfoRow label="Bought on" value={formatDate(p.purchase.purchase_date)} />
                 <InfoRow
                   label="Supplier"
@@ -252,11 +228,14 @@ export default function StockUnitScreen() {
                     last
                   />
                 ) : null}
-              </InfoCard>
-            ) : null}
+              </ListCard>
+            </>
+          ) : null}
 
-            {p.lot && Object.keys(p.lot.codes).length > 0 ? (
-              <InfoCard title="Other codes in this lot">
+          {p.lot && Object.keys(p.lot.codes).length > 0 ? (
+            <>
+              <SectionHead title="Codes in this lot" />
+              <ListCard>
                 <InfoRow
                   label={`${Object.values(p.lot.codes).reduce((a, b) => a + (b ?? 0), 0)} codes`}
                   value={lotCodesSummary(p.lot.codes, category)}
@@ -270,172 +249,76 @@ export default function StockUnitScreen() {
                     last
                   />
                 ) : null}
-              </InfoCard>
-            ) : null}
+              </ListCard>
+            </>
+          ) : null}
 
-            <Timeline
-              title="Movement history"
-              empty="Never moved: still in the warehouse it was bought into."
-              rows={p.movements.map((m) => ({
-                id: m.id,
-                icon: m.house ? 'arrow-right' : 'corner-up-left',
-                fg: m.house ? 'success' : 'info',
-                bg: m.house ? 'tintGreen' : 'tintBlue',
-                title: movementTitle(m),
-                meta: m.by,
-                at: m.at,
-              }))}
-            />
-            <Timeline
-              title="Usage history"
-              empty="Not used yet."
-              rows={p.uses.map((u) => ({
-                id: u.id,
-                icon: 'droplet',
-                fg: 'warning',
-                bg: 'tintAmber',
-                title: usageTitle(u),
-                meta: [u.treatment, u.batch_code, u.by, u.note].filter(Boolean).join(' · '),
-                at: u.at,
-              }))}
-            />
-          </>
-        )}
+          <Timeline
+            title="Moves"
+            empty="Never moved: still in the warehouse it was bought into."
+            rows={p.movements.map((m) => ({
+              id: m.id,
+              icon: m.house ? 'arrow-right' : 'corner-up-left',
+              title: movementTitle(m),
+              meta: m.by,
+              at: m.at,
+            }))}
+          />
+          <Timeline
+            title="Used"
+            empty="Not used yet."
+            rows={p.uses.map((u) => ({
+              id: u.id,
+              icon: 'droplet',
+              title: usageTitle(u),
+              meta: [u.treatment, u.batch_code, u.by, u.note].filter(Boolean).join(' · '),
+              at: u.at,
+            }))}
+          />
+        </>
+      )}
 
-        <View style={styles.again}>
-          <Button variant="secondary" label="Scan another code" block onPress={() => router.replace('/scan/lookup' as Href)} />
-        </View>
-      </>
-    );
-  };
-
-  return (
-    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}>
-      <Header title="Item details" eyebrow={codeTail(id)} leading="back" />
-      {body()}
-    </Screen>
+      <View className="mt-8">
+        <Button
+          variant="secondary"
+          label="Scan another code"
+          block
+          onPress={() => router.replace('/scan/lookup' as Href)}
+        />
+      </View>
+    </Page>
   );
 }
 
-function Chip({ label, fg, bg, dot }: { label: string; fg: ThemeColor; bg: ThemeColor; dot?: boolean }) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.chip, { backgroundColor: theme[bg] }]}>
-      {dot ? <View style={[styles.dot, { backgroundColor: theme[fg] }]} /> : null}
-      <AppText variant="caption" color={fg}>
-        {label}
-      </AppText>
-    </View>
-  );
-}
-
-function Banner({ icon, fg, bg, text }: { icon: IconName; fg: ThemeColor; bg: ThemeColor; text: string }) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.banner, { backgroundColor: theme[bg] }]}>
-      <Icon name={icon} size={18} color={fg} />
-      <AppText variant="label" color={fg} style={styles.flex}>
-        {text}
-      </AppText>
-    </View>
-  );
-}
-
-type Tile = ComponentProps<typeof IconTile>;
-type TimelineRow = { id: string; icon: IconName; fg: Tile['color']; bg: Tile['tint']; title: string; meta: string | null; at: string };
+type TimelineRow = { id: string; icon: IconName; title: string; meta: string | null; at: string };
 
 /** Newest first, one row per event: what happened, who, when. */
 function Timeline({ title, empty, rows }: { title: string; empty: string; rows: TimelineRow[] }) {
-  const theme = useTheme();
   return (
-    <Card rows eyebrow={title} note={rows.length ? String(rows.length) : undefined} style={styles.gap}>
-      {rows.length === 0 ? (
-        <AppText variant="caption" color="muted" style={styles.empty}>
-          {empty}
-        </AppText>
-      ) : (
-        rows.map((r, i) => (
-          <View key={r.id} style={[styles.event, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}>
-            <IconTile name={r.icon} tint={r.bg} color={r.fg} size={32} />
-            <View style={styles.flex}>
-              <AppText variant="bodyStrong" numberOfLines={2}>
-                {r.title}
-              </AppText>
-              {r.meta ? (
-                <AppText variant="caption" color="muted" numberOfLines={2}>
-                  {r.meta}
-                </AppText>
-              ) : null}
+    <>
+      <SectionHead title={title} note={rows.length ? String(rows.length) : undefined} />
+      <ListCard>
+        {rows.length === 0 ? <Text className="p-4 font-body text-caption text-muted">{empty}</Text> : null}
+        {rows.map((r, i) => (
+          <View key={r.id}>
+            {i ? <Divider /> : null}
+            <View className="flex-row items-center gap-4 p-4">
+              <RowIcon icon={r.icon} />
+              <View className="flex-1">
+                <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
+                  {r.title}
+                </Text>
+                <Text className="font-body text-caption text-muted">{stamp(r.at)}</Text>
+                {r.meta ? (
+                  <Text className="font-body text-caption text-muted" numberOfLines={2}>
+                    {r.meta}
+                  </Text>
+                ) : null}
+              </View>
             </View>
-            <AppText variant="caption" color="muted" style={styles.when}>
-              {stamp(r.at)}
-            </AppText>
           </View>
-        ))
-      )}
-    </Card>
+        ))}
+      </ListCard>
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  hero: { gap: Spacing.lg, marginTop: Spacing.md },
-  heroTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.sm },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-    borderRadius: Radius.pill,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  code: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    padding: Spacing.md,
-    borderRadius: Radius.card,
-  },
-  copy: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.pill,
-  },
-  left: { gap: Spacing.sm },
-  leftHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  track: { height: 8, borderRadius: Radius.pill, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: Radius.pill },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    borderRadius: Radius.card,
-    marginTop: Spacing.md,
-  },
-  gap: { marginTop: Spacing.md },
-  where: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  assetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    borderTopWidth: 1,
-    marginTop: Spacing.md,
-    paddingTop: Spacing.md,
-  },
-  event: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  when: { textAlign: 'right', maxWidth: 96 },
-  empty: { paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
-  again: { marginTop: Spacing.xl },
-});

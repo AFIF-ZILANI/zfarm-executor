@@ -1,19 +1,18 @@
-import { useState } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
+/** @jsxImportSource nativewind */
+import { Fragment } from 'react';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
 
 import { ActivityRow, useFixUsage } from '@/components/house-activity';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Header } from '@/components/ui/header';
-import { Screen } from '@/components/ui/screen';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { ListCard, Page, SectionHead, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AppText } from '@/components/ui/text';
-import { Spacing } from '@/constants/theme';
 import { apiFetch, useGetData, type Paginated } from '@/lib/api';
 import { activityTime, groupByDay, type ActivityEntry } from '@/lib/house-activity';
+import { goBack } from '@/lib/nav';
 import type { House } from '@/lib/types';
 import { useNow } from '@/lib/use-now';
 
@@ -24,7 +23,6 @@ export default function HouseActivityScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   // Read once per mount and on pull-down: `new Date()` during render is impure.
   const [now, setNow] = useNow();
-  const [refreshing, setRefreshing] = useState(false);
   const onFix = useFixUsage();
 
   const houseQ = useGetData<House>(`/houses/${id}`, ['houses', id]);
@@ -40,34 +38,30 @@ export default function HouseActivityScreen() {
   const total = listQ.data?.pages[0]?.total ?? 0;
   const groups = groupByDay(entries, now);
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      setNow(new Date());
-      await Promise.allSettled([houseQ.refetch(), listQ.refetch()]);
-    } finally {
-      setRefreshing(false);
-    }
+  const refresh = () => {
+    setNow(new Date());
+    return Promise.allSettled([houseQ.refetch(), listQ.refetch()]);
   };
 
   return (
-    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}>
-      <Header title="Activity" eyebrow={houseQ.data?.name} leading="back" />
-
+    <Page
+      hero={<HeroTitle title="Activity" subtitle={houseQ.data?.name} leading="back" onLeave={goBack} />}
+      onRefresh={refresh}
+    >
       {listQ.isPending ? (
-        <Skeleton height={240} />
+        <StateCard>
+          <View className="gap-6 p-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} height={48} />
+            ))}
+          </View>
+        </StateCard>
       ) : listQ.isError && !listQ.data ? (
-        <Card>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load this."
-            action={{ label: 'Retry', onPress: () => void listQ.refetch() }}
-          />
-        </Card>
+        <StateCard>
+          <LoadFailed what="the activity" onRetry={() => void listQ.refetch()} />
+        </StateCard>
       ) : entries.length === 0 ? (
-        <Card>
+        <StateCard>
           <EmptyState
             compact
             icon="activity"
@@ -75,27 +69,28 @@ export default function HouseActivityScreen() {
             title="Nothing recorded here yet."
             body="Deaths, supplies used, weights, readings and moves in this house show up here."
           />
-        </Card>
+        </StateCard>
       ) : (
         <>
           {groups.map((g) => (
-            <View key={g.label} style={styles.group}>
-              <View style={styles.dayHead}>
-                <AppText variant="h2">{g.label}</AppText>
-                <AppText variant="caption" color="muted">
-                  {g.entries.length}
-                </AppText>
-              </View>
-              <Card rows>
+            <Fragment key={g.label}>
+              <SectionHead title={g.label} note={String(g.entries.length)} />
+              <ListCard>
                 {g.entries.map((e, i) => (
-                  <ActivityRow key={`${e.kind}:${e.id}`} entry={e} stamp={activityTime(e)} first={i === 0} onPress={onFix(e)} />
+                  <ActivityRow
+                    key={`${e.kind}:${e.id}`}
+                    entry={e}
+                    stamp={activityTime(e)}
+                    last={i === g.entries.length - 1}
+                    onPress={onFix(e)}
+                  />
                 ))}
-              </Card>
-            </View>
+              </ListCard>
+            </Fragment>
           ))}
-          <AppText variant="caption" color="muted" style={styles.count}>
+          <Text className="my-4 text-center font-body text-caption text-muted">
             {entries.length} of {total}
-          </AppText>
+          </Text>
           {listQ.hasNextPage ? (
             <Button
               variant="ghost"
@@ -107,17 +102,6 @@ export default function HouseActivityScreen() {
           ) : null}
         </>
       )}
-    </Screen>
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  group: { marginTop: Spacing.lg },
-  dayHead: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-  },
-  count: { textAlign: 'center', marginTop: Spacing.lg },
-});

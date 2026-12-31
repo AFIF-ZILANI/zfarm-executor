@@ -1,14 +1,10 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+/** @jsxImportSource nativewind */
+import { Pressable, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 
-import { SectionHead } from '@/components/house-stock';
-import { Card } from '@/components/ui/card';
-import { IconTile } from '@/components/ui/icon';
-import { AppText } from '@/components/ui/text';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Divider, ListCard, RowIcon, SectionHead } from '@/components/ui/page';
 import { useGetData, type Paginated } from '@/lib/api';
-import { ACTIVITY_LOOK, activityMeta, type ActivityEntry } from '@/lib/house-activity';
+import { ACTIVITY_ICON, activityMeta, type ActivityEntry } from '@/lib/house-activity';
 import { can } from '@/lib/permissions';
 import { useSession } from '@/lib/session';
 
@@ -16,54 +12,44 @@ import { useSession } from '@/lib/session';
 export function ActivityRow({
   entry,
   stamp,
-  first,
+  last,
   onPress,
 }: {
   entry: ActivityEntry;
   stamp: { time: string | null; day: string | null };
-  first?: boolean;
+  last: boolean;
   /** Set where the row can be opened: a manager's usage rows open Fix usage. */
   onPress?: () => void;
 }) {
-  const theme = useTheme();
-  const look = ACTIVITY_LOOK[entry.kind];
   const meta = activityMeta(entry);
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityHint={onPress ? 'Opens Fix usage' : undefined}
-      style={({ pressed }) => [
-        styles.row,
-        !first && { borderTopWidth: 1, borderTopColor: theme.line },
-        pressed && { backgroundColor: theme.surfaceAlt },
-      ]}
-    >
-      <IconTile name={look.icon} tint={look.tint} color={look.color} size={32} />
-      <View style={styles.flex}>
-        <AppText variant="bodyStrong" numberOfLines={2}>
-          {entry.title}
-        </AppText>
-        {meta ? (
-          <AppText variant="caption" color="muted" numberOfLines={2}>
-            {meta}
-          </AppText>
-        ) : null}
-      </View>
-      <View style={styles.stamp}>
-        {stamp.time ? (
-          <AppText variant="data" color="ink">
-            {stamp.time}
-          </AppText>
-        ) : null}
-        {stamp.day ? (
-          <AppText variant="caption" color="muted">
-            {stamp.day}
-          </AppText>
-        ) : null}
-      </View>
-    </Pressable>
+    <>
+      <Pressable
+        onPress={onPress}
+        disabled={!onPress}
+        accessibilityRole={onPress ? 'button' : undefined}
+        accessibilityHint={onPress ? 'Opens Fix usage' : undefined}
+        className="flex-row items-center gap-4 p-4 active:bg-background"
+      >
+        {/* Deaths are the one thing worth spotting from across the list. */}
+        <RowIcon icon={ACTIVITY_ICON[entry.kind]} tone={entry.kind === 'MORTALITY' ? 'critical' : 'primary'} />
+        <View className="flex-1">
+          <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
+            {entry.title}
+          </Text>
+          {meta ? (
+            <Text className="font-body text-caption text-muted" numberOfLines={2}>
+              {meta}
+            </Text>
+          ) : null}
+        </View>
+        <View className="items-end">
+          {stamp.time ? <Text className="font-body text-caption text-ink">{stamp.time}</Text> : null}
+          {stamp.day ? <Text className="font-body text-caption text-muted">{stamp.day}</Text> : null}
+        </View>
+      </Pressable>
+      {last ? null : <Divider />}
+    </>
   );
 }
 
@@ -92,36 +78,25 @@ export function HouseActivityCard({
   stamp: (entry: ActivityEntry) => { time: string | null; day: string };
 }) {
   const onFix = useFixUsage();
-  const theme = useTheme();
   if (!results?.length) return null;
   return (
-    <Card rows style={styles.card}>
+    <>
       <SectionHead
         title="Recent activity"
-        icon="activity"
-        tint="surfaceAlt"
-        tone="muted"
-        onSeeAll={() => router.push(`/houses/${houseId}/activity` as Href)}
+        action="See all"
+        onAction={() => router.push(`/houses/${houseId}/activity` as Href)}
       />
-      <View style={[styles.rows, { borderTopColor: theme.line }]}>
+      <ListCard>
         {results.map((e, i) => (
-          <ActivityRow key={`${e.kind}:${e.id}`} entry={e} stamp={stamp(e)} first={i === 0} onPress={onFix(e)} />
+          <ActivityRow
+            key={`${e.kind}:${e.id}`}
+            entry={e}
+            stamp={stamp(e)}
+            last={i === results.length - 1}
+            onPress={onFix(e)}
+          />
         ))}
-      </View>
-    </Card>
+      </ListCard>
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  stamp: { alignItems: 'flex-end', gap: 2 },
-  card: { marginTop: Spacing.lg },
-  rows: { borderTopWidth: 1 },
-});

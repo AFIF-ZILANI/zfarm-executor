@@ -32,7 +32,7 @@ const SLOTS: { route: string; label: string; icon: Glyph; iconActive: Glyph }[] 
 
 /** Routes that live under a tab but are not a tab themselves, and which tab should look active
  *  while you are on them. Team is reached from Home's card and the launcher. */
-const ACTIVE_ALIAS: Record<string, string> = { team: 'index', houses: 'index' };
+const ACTIVE_ALIAS: Record<string, string> = { team: 'index', houses: 'index', stock: 'index' };
 
 const SPRING = { damping: 18, stiffness: 260, mass: 0.6 };
 /** Room between the glass edge and the sliding highlight. */

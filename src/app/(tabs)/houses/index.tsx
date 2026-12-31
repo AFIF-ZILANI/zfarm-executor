@@ -1,37 +1,24 @@
+/** @jsxImportSource nativewind */
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, View } from 'react-native';
 
-import { HouseCard } from '@/components/house-card';
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Card, StatCard } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { IconTile } from '@/components/ui/icon';
+import { HouseRow, houseMeta } from '@/components/house-row';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import { useHouseOptions } from '@/components/ui/house-picker';
+import { HeroBar, ListCard, Page, StateCard } from '@/components/ui/page';
+import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SyncBanner } from '@/components/ui/sync-banner';
-import { AppText } from '@/components/ui/text';
-import { useHouseOptions } from '@/components/ui/house-picker';
-import { Radius, Size, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
+import { buildHouseLines, filterHouses, summarizeHouses, type HouseFilter } from '@/lib/houses-summary';
+import { goBack } from '@/lib/nav';
 import { useAllBalances } from '@/lib/queries';
-import {
-  buildHouseLines,
-  filterHouses,
-  summarizeHouses,
-  type HouseFilter,
-} from '@/lib/houses-summary';
 
-const FILTERS: { value: HouseFilter; label: string }[] = [
-  { value: 'ALL', label: 'All' },
-  { value: 'RUNNING', label: 'Running' },
-  { value: 'EMPTY', label: 'Empty' },
-];
-
-/** docs/houses-redesign-design.md — the farm at a glance, then one card per house. */
+/** docs/houses-redesign-design.md — the farm at a glance, then a row per house. */
 export default function HousesScreen() {
-  const theme = useTheme();
   const [filter, setFilter] = useState<HouseFilter>('ALL');
-  const [refreshing, setRefreshing] = useState(false);
 
   const houses = useHouseOptions();
   const balances = useAllBalances();
@@ -43,13 +30,8 @@ export default function HousesScreen() {
   );
   const summary = summarizeHouses(lines);
   const shown = filterHouses(lines, filter);
-  const counts: Record<HouseFilter, number> = {
-    ALL: summary.total,
-    RUNNING: summary.running,
-    EMPTY: summary.empty,
-  };
 
-  // Wait for BOTH queries: houses without their bird counts would all read "Empty" and the tiles 0.
+  // Wait for BOTH queries: houses without their bird counts would all read "Empty" and the figures 0.
   // `isPending` (no data yet), not `isLoading`: offline with nothing cached a query is paused, which
   // `isLoading` reports as "not loading" and would show "no houses" or every house as Empty.
   const ready = !houses.isPending && !balances.isPending;
@@ -57,72 +39,48 @@ export default function HousesScreen() {
   const offlineNoData =
     (houses.isPending && houses.fetchStatus === 'paused') ||
     (balances.isPending && balances.fetchStatus === 'paused');
+  const known = ready && !failed;
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await Promise.all([houses.refetch(), balances.refetch()]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () => Promise.allSettled([houses.refetch(), balances.refetch()]);
+
+  const hero = (
+    <>
+      <HeroTitle title="Houses" leading="back" onLeave={goBack} />
+      <Glass tone="hero" style={{ marginTop: Spacing.xxl, padding: Spacing.md }}>
+        <Text className="font-body-semibold text-hero text-onHero">{known ? summary.birds.toLocaleString() : '–'}</Text>
+        <View className="mb-4 flex-row items-baseline justify-between gap-2">
+          <Text className="font-body text-caption text-onHero">Live birds</Text>
+          {known ? (
+            <Text className="font-body text-caption text-onHero">
+              {summary.running} of {summary.total} houses running
+            </Text>
+          ) : null}
+        </View>
+        <HeroBar ratio={known && summary.total ? summary.running / summary.total : 0} />
+      </Glass>
+    </>
+  );
 
   return (
-    <Screen
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
-      }
-    >
-      <Header title="Houses" />
+    <Page hero={hero} onRefresh={refresh}>
       <SyncBanner />
 
-      {ready && !failed && lines.length > 0 ? (
-        <>
-          <View style={styles.tiles}>
-            <StatCard
-              value={summary.birds.toLocaleString()}
-              eyebrow="Live birds"
-              tint="tintGreen"
-              icon={<IconTile name="feather" tint="tintGreen" color="success" />}
-            />
-            <StatCard
-              value={`${summary.running} of ${summary.total}`}
-              eyebrow="Houses running"
-              tint="tintBlue"
-              icon={<IconTile name="home" tint="tintBlue" color="info" />}
-            />
-          </View>
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-            {FILTERS.map((f) => {
-              const active = f.value === filter;
-              return (
-                <Pressable
-                  key={f.value}
-                  onPress={() => setFilter(f.value)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: active ? theme.primarySoft : theme.surface,
-                      borderColor: active ? theme.primary : theme.line,
-                    },
-                  ]}
-                >
-                  <AppText variant="label" color={active ? 'primary' : 'inkSoft'}>
-                    {f.label} {counts[f.value]}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </>
+      {known && lines.length > 0 ? (
+        <View className="my-6">
+          <SegmentedToggle
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'ALL', label: `All ${summary.total}` },
+              { value: 'RUNNING', label: `Running ${summary.running}` },
+              { value: 'EMPTY', label: `Empty ${summary.empty}` },
+            ]}
+          />
+        </View>
       ) : null}
 
       {offlineNoData ? (
-        <Card style={styles.state}>
+        <StateCard>
           <EmptyState
             compact
             icon="wifi-off"
@@ -130,28 +88,21 @@ export default function HousesScreen() {
             title="You're offline."
             body="Houses load when you're back online."
           />
-        </Card>
-      ) : !ready ? (
-        <View style={styles.list}>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} height={112} />
-          ))}
-        </View>
+        </StateCard>
       ) : failed ? (
-        <Card style={styles.state}>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load houses."
-            action={{
-              label: 'Retry',
-              onPress: () => void Promise.all([houses.refetch(), balances.refetch()]),
-            }}
-          />
-        </Card>
+        <StateCard>
+          <LoadFailed what="houses" onRetry={() => void refresh()} />
+        </StateCard>
+      ) : !ready ? (
+        <StateCard>
+          <View className="gap-6 p-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} height={56} />
+            ))}
+          </View>
+        </StateCard>
       ) : lines.length === 0 ? (
-        <Card style={styles.state}>
+        <StateCard>
           <EmptyState
             compact
             icon="home"
@@ -159,38 +110,31 @@ export default function HousesScreen() {
             title="No active houses."
             body="Houses are set up in the admin dashboard."
           />
-        </Card>
-      ) : shown.length === 0 ? (
-        <Card style={styles.state}>
-          <EmptyState
-            compact
-            icon="filter"
-            tint="surfaceAlt"
-            title={`No ${filter === 'RUNNING' ? 'running' : 'empty'} houses.`}
-            action={{ label: 'Show all', onPress: () => setFilter('ALL') }}
-          />
-        </Card>
+        </StateCard>
       ) : (
-        <View style={styles.list}>
-          {shown.map((line) => (
-            <HouseCard key={line.house.id} line={line} />
-          ))}
-        </View>
+        <ListCard>
+          {shown.length === 0 ? (
+            <EmptyState
+              compact
+              icon="filter"
+              tint="surfaceAlt"
+              title={`No ${filter === 'RUNNING' ? 'running' : 'empty'} houses.`}
+              action={{ label: 'Show all', onPress: () => setFilter('ALL') }}
+            />
+          ) : (
+            shown.map(({ house, balance }, i) => (
+              <HouseRow
+                key={house.id}
+                id={house.id}
+                name={house.name}
+                balance={balance}
+                meta={houseMeta(house)}
+                last={i === shown.length - 1}
+              />
+            ))
+          )}
+        </ListCard>
       )}
-    </Screen>
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  tiles: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.xs },
-  filters: { gap: Spacing.sm, paddingTop: Spacing.lg, paddingBottom: Spacing.xs, paddingRight: Spacing.xl },
-  chip: {
-    height: Size.chip,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.lg,
-    borderWidth: 1,
-    borderRadius: Radius.pill,
-  },
-  list: { gap: Spacing.md, marginTop: Spacing.md },
-  state: { marginTop: Spacing.md },
-});

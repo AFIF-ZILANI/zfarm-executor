@@ -38,6 +38,7 @@ export function HeroTitle({
   leading,
   leadingLabel,
   onLeave,
+  action,
 }: {
   title: string;
   subtitle?: string;
@@ -45,6 +46,8 @@ export function HeroTitle({
   /** What a screen reader says for the button, when "Back" or "Close" isn't enough. */
   leadingLabel?: string;
   onLeave: () => void;
+  /** One more button, at the right end. */
+  action?: ReactNode;
 }) {
   return (
     <View style={styles.row}>
@@ -63,6 +66,7 @@ export function HeroTitle({
           </AppText>
         ) : null}
       </View>
+      {action}
     </View>
   );
 }

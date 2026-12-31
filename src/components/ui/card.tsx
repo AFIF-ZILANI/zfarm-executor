@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 
 import { AppText } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
-import { Radius, Spacing, elevation, type ThemeColor } from '@/constants/theme';
+import { Radius, Spacing, elevation } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -82,55 +82,6 @@ export function Card({
   );
 }
 
-type StatCardProps = {
-  /** The figure. Always mono — pass it formatted. */
-  value: string;
-  eyebrow: string;
-  tint: Extract<ThemeColor, 'tintGreen' | 'tintAmber' | 'tintRed' | 'tintBlue'>;
-  /** Colour of the figure. `ink` unless the figure *is* a status. */
-  valueColor?: ThemeColor;
-  icon?: React.ReactNode;
-  /** A caption under the eyebrow — staleness, mostly. */
-  note?: string;
-  onPress?: () => void;
-};
-
-/** A tinted block holding one `stat` figure. Two per row, or three when every
- *  figure is =< 4 characters. Never four. docs/layout/README.md. */
-export function StatCard({
-  value,
-  eyebrow,
-  tint,
-  valueColor = 'ink',
-  icon,
-  note,
-  onPress,
-}: StatCardProps) {
-  const theme = useTheme();
-  const Container = onPress ? Pressable : View;
-
-  return (
-    <Container
-      onPress={onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      style={[styles.stat, { backgroundColor: theme[tint] }]}
-    >
-      {icon ? <View style={styles.statIcon}>{icon}</View> : null}
-      <AppText variant="stat" color={valueColor} numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </AppText>
-      <AppText variant="eyebrow" color="muted" style={styles.statEyebrow}>
-        {eyebrow}
-      </AppText>
-      {note ? (
-        <AppText variant="caption" color="muted">
-          {note}
-        </AppText>
-      ) : null}
-    </Container>
-  );
-}
-
 const styles = StyleSheet.create({
   card: { borderRadius: Radius.card },
   padBody: { padding: Spacing.lg },
@@ -144,11 +95,4 @@ const styles = StyleSheet.create({
   },
   headerInset: { paddingHorizontal: Spacing.lg },
   action: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  stat: {
-    flex: 1,
-    borderRadius: Radius.card,
-    padding: Spacing.lg,
-  },
-  statIcon: { marginBottom: Spacing.md },
-  statEyebrow: { marginTop: Spacing.xs },
 });

@@ -1,20 +1,22 @@
-import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { router, type Href } from 'expo-router';
+/** @jsxImportSource nativewind */
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
+import Feather from '@expo/vector-icons/Feather';
 
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Icon, type IconName } from '@/components/ui/icon';
+import { Shortcuts, type Feature } from '@/components/feature-grid';
 import { StockItemRow, categoryIcon } from '@/components/stock-item-row';
+import { Chips } from '@/components/ui/chips';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import { HeroFigure, HeroRule, ListCard, Page, SectionHead, StateCard } from '@/components/ui/page';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SyncBanner } from '@/components/ui/sync-banner';
-import { AppText } from '@/components/ui/text';
-import { Radius, Size, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useGetAllPages, useGetData } from '@/lib/api';
+import { goBack } from '@/lib/nav';
 import { can } from '@/lib/permissions';
 import { humanise } from '@/lib/profile-format';
 import { useSession } from '@/lib/session';
@@ -26,7 +28,6 @@ import {
   statusCounts,
   stockState,
   summarizeStock,
-  type StockLine,
   type StockState,
   type StockFilter,
   type StockRow,
@@ -34,13 +35,11 @@ import {
 import type { Item, ScanSale } from '@/lib/types';
 import { waitingCount } from '@/lib/sale-scan';
 
-const REFRESH_TIMEOUT_MS = 6000;
-
-const WORKER_SHORTCUTS: { label: string; path: string; icon: IconName; count?: number }[] = [
-  { label: 'Move to house', path: '/scan/allocate', icon: 'arrow-right' },
-  { label: 'Use an item', path: '/scan/consume', icon: 'box' },
-  { label: 'Use supplies', path: '/use-supplies', icon: 'package' },
-  { label: 'Look up a code', path: '/scan/lookup', icon: 'search' },
+const WORKER_SHORTCUTS: Feature[] = [
+  { label: 'Move to house', href: '/scan/allocate', icon: 'arrow-forward' },
+  { label: 'Use an item', href: '/scan/consume', icon: 'cube' },
+  { label: 'Use supplies', href: '/use-supplies', icon: 'basket' },
+  { label: 'Look up a code', href: '/scan/lookup', icon: 'search' },
 ];
 
 /** The list's groups, in attention order (`attentionOrder` sorts the same way). */
@@ -63,7 +62,14 @@ export default function StockScreen() {
   const [status, setStatus] = useState<StockFilter['status']>('ALL');
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // Android's Back closes the keyboard but leaves the field focused: let go of it, so the page comes back.
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => input.current?.blur());
+    return () => sub.remove();
+  }, []);
 
   const items = useGetAllPages<Item>('/items?is_active=true', ['items', 'active']);
   const rows = useGetData<StockRow[]>('/items/stock-by-location', ['items', 'stock-by-location']);
@@ -79,19 +85,16 @@ export default function StockScreen() {
     (sec) => sec.lines.length > 0,
   );
   const searching = query.trim().length > 0;
+  // The figures and shortcuts step aside for a search: with them in place the keyboard covered every result.
+  const focused = typing || searching;
 
   // QR sales waiting for their packs to be scanned out (managers only; the endpoint is manager-level).
   const saleScans = useGetData<ScanSale[]>('/sale-scans', ['sale-scans'], { enabled: isManager });
-  const shortcuts = isManager
+  const shortcuts: Feature[] = isManager
     ? [
         ...WORKER_SHORTCUTS,
-        { label: 'Link items', path: '/link', icon: 'maximize' as IconName },
-        {
-          label: 'Sales',
-          path: '/sales',
-          icon: 'shopping-bag' as IconName,
-          count: waitingCount(saleScans.data ?? []),
-        },
+        { label: 'Link items', href: '/link', icon: 'qr-code' },
+        { label: 'Sales', href: '/sales', icon: 'bag-handle', count: waitingCount(saleScans.data ?? []) },
       ]
     : WORKER_SHORTCUTS;
 
@@ -100,18 +103,7 @@ export default function StockScreen() {
   const offlineNoData =
     (items.isPending && items.fetchStatus === 'paused') || (rows.isPending && rows.fetchStatus === 'paused');
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      // Offline, refetches are paused and never settle: don't wait for them forever.
-      await Promise.race([
-        Promise.allSettled([items.refetch(), rows.refetch()]),
-        new Promise((resolve) => setTimeout(resolve, REFRESH_TIMEOUT_MS)),
-      ]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () => Promise.allSettled([items.refetch(), rows.refetch()]);
   const isError = (items.isError && !items.data) || (rows.isError && !rows.data);
   const clearFilters = () => {
     setStatus('ALL');
@@ -119,111 +111,92 @@ export default function StockScreen() {
     setQuery('');
   };
 
+  const figure = (n: number) => (items.data && rows.data ? String(n) : '–');
+  const hero = (
+    <>
+      <HeroTitle title="Stock" leading="back" onLeave={goBack} />
+      {focused ? null : (
+        <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+          <View className="flex-row">
+            <HeroFigure value={figure(counts.LOW)} label="Running low" />
+            <HeroRule />
+            <HeroFigure value={figure(counts.OUT)} label="Out of stock" />
+            <HeroRule />
+            <HeroFigure value={figure(counts.ALL)} label="All items" />
+          </View>
+        </Glass>
+      )}
+    </>
+  );
+
   return (
-    <Screen
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
-      }
-    >
-      <Header title="Stock" />
+    <Page hero={hero} onRefresh={refresh}>
       <SyncBanner />
 
-      {/* The scan actions: full labels in a two-up grid. An odd last one spans the row. */}
-      <View style={styles.shortcuts}>
-        {shortcuts.map((s) => (
-          <Pressable
-            key={s.path}
-            onPress={() => router.push(s.path as Href)}
-            accessibilityRole="button"
-            accessibilityLabel={s.label}
-            style={({ pressed }) => [
-              styles.shortcut,
-              { backgroundColor: pressed ? theme.surfaceAlt : theme.surface },
-            ]}
-          >
-            <View style={[styles.shortcutIcon, { backgroundColor: theme.primarySoft }]}>
-              <Icon name={s.icon} size={18} color="primary" />
-            </View>
-            <AppText variant="label" numberOfLines={1} style={styles.flex}>
-              {s.label}
-            </AppText>
-            {s.count ? (
-              <AppText variant="label" color="primary">
-                {s.count}
-              </AppText>
-            ) : null}
-          </Pressable>
-        ))}
-      </View>
+      {focused ? null : (
+        <View className="mt-4">
+          <Shortcuts items={shortcuts} />
+        </View>
+      )}
 
-      <View style={[styles.search, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        <Icon name="search" size={20} color="muted" />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search items"
-          placeholderTextColor={theme.muted}
-          accessibilityLabel="Search items"
-          returnKeyType="search"
-          autoCorrect={false}
-          style={[styles.searchInput, { color: theme.ink }]}
-        />
-        {searching ? (
-          <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={12}>
-            <Icon name="x" size={20} color="muted" />
-          </Pressable>
-        ) : null}
-      </View>
+      <View className="mt-6 gap-4">
+        <View className="min-h-tap flex-row items-center gap-2 rounded-control bg-surface px-4">
+          <Feather name="search" size={24} color={theme.muted} />
+          <TextInput
+            ref={input}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search items"
+            placeholderTextColor={theme.muted}
+            accessibilityLabel="Search items"
+            returnKeyType="search"
+            autoCorrect={false}
+            className="min-h-tap flex-1 font-body text-body text-ink"
+          />
+          {focused ? (
+            <Pressable
+              onPress={() => {
+                setQuery('');
+                input.current?.blur();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              hitSlop={12}
+            >
+              <Feather name="x" size={24} color={theme.muted} />
+            </Pressable>
+          ) : null}
+        </View>
 
-      <View style={styles.status}>
         <SegmentedToggle
           value={status}
           onChange={setStatus}
           options={[
-            { value: 'ALL', label: `All · ${counts.ALL}` },
-            { value: 'LOW', label: `Low · ${counts.LOW}`, activeTint: 'tintAmber', activeColor: 'warning' },
-            { value: 'OUT', label: `Out · ${counts.OUT}`, activeTint: 'tintRed', activeColor: 'critical' },
+            { value: 'ALL', label: 'All' },
+            { value: 'LOW', label: 'Low' },
+            { value: 'OUT', label: 'Out' },
           ]}
         />
+
+        {categories.length > 1 ? (
+          <Chips
+            options={categories.map((c) => ({
+              value: c.category,
+              label: humanise(c.category),
+              count: c.count,
+              icon: categoryIcon(c.category),
+            }))}
+            value={category}
+            // Tapping the chosen one again shows every category.
+            onChange={(c) => setCategory(c === category ? null : c)}
+          />
+        ) : null}
       </View>
 
-      {categories.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories}>
-          {categories.map((c) => {
-            const on = category === c.category;
-            return (
-              <Pressable
-                key={c.category}
-                onPress={() => setCategory(on ? null : c.category)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={`${humanise(c.category)}, ${c.count}`}
-                style={[
-                  styles.chipSmall,
-                  {
-                    backgroundColor: on ? theme.primarySoft : theme.surface,
-                    borderColor: on ? theme.primary : theme.line,
-                  },
-                ]}
-              >
-                <Icon name={categoryIcon(c.category)} size={16} color={on ? 'primary' : 'muted'} />
-                <AppText variant="label" color={on ? 'primary' : 'inkSoft'}>
-                  {humanise(c.category)}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-
-      {isLoading ? (
-        <View style={styles.list}>
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} height={88} />
-          ))}
-        </View>
-      ) : offlineNoData ? (
-        <Card style={styles.card}>
+      {offlineNoData ? (
+        <StateCard>
           <EmptyState
             compact
             icon="wifi-off"
@@ -231,107 +204,53 @@ export default function StockScreen() {
             title="You're offline."
             body="Stock shows up once you're connected."
           />
-        </Card>
+        </StateCard>
+      ) : isLoading ? (
+        <StateCard>
+          <View className="gap-6 p-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} height={48} />
+            ))}
+          </View>
+        </StateCard>
       ) : isError ? (
-        <Card style={styles.card}>
+        <StateCard>
+          <LoadFailed what="stock" onRetry={() => void refresh()} />
+        </StateCard>
+      ) : lines.length === 0 ? (
+        <StateCard>
           <EmptyState
             compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load stock."
-            action={{
-              label: 'Retry',
-              onPress: () => {
-                void items.refetch();
-                void rows.refetch();
-              },
-            }}
+            icon="archive"
+            tint="surfaceAlt"
+            title="No items yet."
+            body="Items are set up in the admin dashboard."
           />
-        </Card>
-      ) : lines.length === 0 ? (
-        <Card style={styles.card}>
-          <EmptyState compact icon="archive" tint="surfaceAlt" title="No items yet." body="Items are set up in the admin dashboard." />
-        </Card>
+        </StateCard>
       ) : shown.length === 0 ? (
-        <Card style={styles.card}>
+        <StateCard>
           <EmptyState
             compact
             icon={searching ? 'search' : 'check-circle'}
             tint={searching ? 'surfaceAlt' : 'tintGreen'}
-            title={searching ? 'No items match.' : status === 'ALL' ? 'Nothing in this category.' : EMPTY_BY_STATUS[status]}
+            title={
+              searching ? 'No items match.' : status === 'ALL' ? 'Nothing in this category.' : EMPTY_BY_STATUS[status]
+            }
             action={{ label: 'Clear filters', onPress: clearFilters }}
           />
-        </Card>
+        </StateCard>
       ) : (
-        sections.map((sec) => <StockSection key={sec.state} label={sec.label} lines={sec.lines} />)
+        sections.map((sec) => (
+          <Fragment key={sec.state}>
+            <SectionHead title={sec.label} note={String(sec.lines.length)} />
+            <ListCard>
+              {sec.lines.map((line, i) => (
+                <StockItemRow key={line.item.id} line={line} last={i === sec.lines.length - 1} />
+              ))}
+            </ListCard>
+          </Fragment>
+        ))
       )}
-
-    </Screen>
+    </Page>
   );
 }
-
-/** One group of the list: a small heading with its count, then the items as rows in one card. */
-function StockSection({ label, lines }: { label: string; lines: StockLine[] }) {
-  return (
-    <View style={styles.section}>
-      <AppText variant="eyebrow" color="muted" style={styles.sectionHead}>
-        {label} · {lines.length}
-      </AppText>
-      <Card rows style={styles.sectionCard}>
-        {lines.map((line, i) => (
-          <StockItemRow key={line.item.id} line={line} last={i === lines.length - 1} />
-        ))}
-      </Card>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  shortcuts: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.xs },
-  shortcut: {
-    flexGrow: 1,
-    flexBasis: '45%',
-    minHeight: Size.buttonPrimary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    borderRadius: Radius.control,
-  },
-  shortcutIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  search: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    marginTop: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    borderWidth: 1,
-    borderRadius: Radius.control,
-  },
-  searchInput: { flex: 1, minHeight: 48, fontSize: 16 },
-  status: { marginTop: Spacing.md },
-  categories: { gap: Spacing.sm, marginTop: Spacing.sm },
-  chipSmall: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    minHeight: Size.chip,
-    paddingHorizontal: Spacing.md,
-    borderWidth: 1,
-    borderRadius: Radius.pill,
-  },
-  note: { marginTop: Spacing.md, paddingHorizontal: Spacing.xs },
-  card: { marginTop: Spacing.md },
-  list: { gap: Spacing.sm, marginTop: Spacing.md },
-  section: { marginTop: Spacing.lg, gap: Spacing.sm },
-  sectionHead: { paddingHorizontal: Spacing.xs },
-  sectionCard: { paddingVertical: 0, overflow: 'hidden' },
-});

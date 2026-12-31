@@ -7,11 +7,12 @@ import Feather from '@expo/vector-icons/Feather';
 import { SyncBanner } from '@/components/ui/sync-banner';
 import { UpdateBanner } from '@/components/ui/update-banner';
 import { FeatureGrid } from '@/components/feature-grid';
+import { HouseRow } from '@/components/house-row';
+import { TeamRow } from '@/components/team-row';
 import { TaskRow } from '@/components/task-row';
 import { Glass } from '@/components/ui/glass';
-import { Divider, HeroButton, HeroFigure, ListCard, Page, RowIcon, SectionHead } from '@/components/ui/page';
+import { HeroBar, HeroButton, HeroFigure, ListCard, MoreRow, Page, RowIcon, SectionHead } from '@/components/ui/page';
 import { Spacing } from '@/constants/theme';
-import { Avatar } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
@@ -26,11 +27,9 @@ import { useSeenAlerts } from '@/lib/use-seen-alerts';
 import { useUnreadNotifications } from '@/lib/use-unread-notifications';
 import { doneToday, dueLabel, groupTasks, taskHref } from '@/lib/tasks-view';
 import { formatSignedPoints, formatTime } from '@/lib/format';
-import { cycleProgress } from '@/lib/houses-summary';
-import { humanise } from '@/lib/profile-format';
-import { summarizeTeam, taskStatusLine, type MemberStat } from '@/lib/team-view';
-import { dayOfCycle, expectedCycleDays, monthRange } from '@/lib/farm';
-import type { BatchHouseBalance, Employee, TaskAssignment } from '@/lib/types';
+import { summarizeTeam } from '@/lib/team-view';
+import { monthRange } from '@/lib/farm';
+import type { Employee, TaskAssignment } from '@/lib/types';
 
 // Styled with NativeWind classes (tailwind.config.js). The one thing that leads is the glass card on the blue
 // header: tasks left, then birds and points. Everything below it is solid cards.
@@ -81,113 +80,6 @@ function AlertStrip({ count, levels }: { count: number; levels: Record<'CRITICAL
         </Pressable>
       </ListCard>
     </View>
-  );
-}
-
-/** How far along something is: a house's cycle, a person's day. */
-function Bar({ ratio, className }: { ratio: number; className: string }) {
-  return (
-    <View className="h-1 overflow-hidden rounded-full bg-line">
-      <View className={`h-1 rounded-full ${className}`} style={{ width: `${Math.round(ratio * 100)}%` }} />
-    </View>
-  );
-}
-
-const STATUS_TAG = {
-  critical: 'bg-errorFill text-error',
-  ink: 'bg-background text-ink',
-  success: 'bg-success/10 text-success',
-  muted: 'text-muted',
-} as const;
-
-/** One person on the team: who they are, how their day is going, and their points this month. */
-function TeamRow({ stat, last }: { stat: MemberStat; last: boolean }) {
-  const { member } = stat;
-  const status = taskStatusLine(stat);
-
-  return (
-    <>
-      <Pressable
-        onPress={() => router.push(`/team/${member.id}` as Href, { withAnchor: true })}
-        accessibilityRole="button"
-        accessibilityLabel={`${member.profile.name}, ${humanise(member.role)}, ${status.text}, ${stat.points} points this month`}
-        className="flex-row items-center gap-4 p-4 active:bg-background"
-      >
-        <Avatar name={member.profile.name} uri={member.profile.avatar?.image_url} size={48} />
-        <View className="flex-1 gap-2">
-          <View className="flex-row items-center gap-2">
-            <View className="flex-1">
-              <Text className="font-body-medium text-body text-ink" numberOfLines={1}>
-                {member.profile.name}
-              </Text>
-              <Text className="font-body text-caption text-muted" numberOfLines={1}>
-                {humanise(member.role)}, <Text className={stat.points < 0 ? 'text-error' : undefined}>{formatSignedPoints(stat.points)} points</Text>
-              </Text>
-            </View>
-            <Text
-              className={`overflow-hidden rounded-full font-body-medium text-tab ${stat.total ? 'px-2 py-1' : ''} ${STATUS_TAG[status.tone]}`}
-            >
-              {status.text}
-            </Text>
-          </View>
-          {stat.total ? <Bar ratio={stat.done / stat.total} className={stat.pending ? 'bg-primary' : 'bg-success'} /> : null}
-        </View>
-      </Pressable>
-      {last ? null : <Divider />}
-    </>
-  );
-}
-
-/** One running house: which day it is on, its birds, and how long until the planned sale. */
-function HouseRow({ balance, last }: { balance: BatchHouseBalance; last: boolean }) {
-  const theme = useTheme();
-  const { batch, house } = balance;
-  const day = batch ? dayOfCycle(batch.starting_date) : 0;
-  const expected = batch ? expectedCycleDays(batch) : 0;
-  const progress = batch ? cycleProgress(day, expected) : null;
-  const away = Math.abs(expected - day);
-  const days = `${away} ${away === 1 ? 'day' : 'days'}`;
-  const toSale = progress?.over ? `${days} past the sale day` : away === 0 ? 'Sale day is today' : `${days} to sale`;
-
-  return (
-    <>
-      <Pressable
-        onPress={() => router.push(`/houses/${balance.house_id}` as Href, { withAnchor: true })}
-        accessibilityRole="button"
-        accessibilityLabel={`${house?.name ?? 'House'}, ${balance.quantity.toLocaleString()} birds${
-          progress ? `, ${progress.label}, ${toSale}` : ''
-        }`}
-        className="flex-row items-center gap-4 p-4 active:bg-background"
-      >
-        <View className="items-center justify-center rounded-control bg-primary/10" style={{ width: 48, height: 56 }}>
-          {progress ? (
-            <>
-              <Text className="font-body text-tab text-primary">Day</Text>
-              <Text className="font-body-semibold text-body text-primary">{day}</Text>
-            </>
-          ) : (
-            <Feather name="home" size={24} color={theme.primary} />
-          )}
-        </View>
-        <View className="flex-1 gap-2">
-          <View className="flex-row items-baseline gap-2">
-            <Text className="flex-1 font-body-medium text-body text-ink" numberOfLines={1}>
-              {house?.name ?? 'House'}
-            </Text>
-            <Text className="font-body-semibold text-body text-ink">
-              {balance.quantity.toLocaleString()} <Text className="font-body text-caption text-muted">birds</Text>
-            </Text>
-          </View>
-          {progress && (
-            <>
-              <Bar ratio={progress.ratio} className={progress.over ? 'bg-error' : 'bg-primary'} />
-              <Text className={`font-body text-caption ${progress.over ? 'text-error' : 'text-muted'}`}>{toSale}</Text>
-            </>
-          )}
-        </View>
-      </Pressable>
-      {last ? null : <Divider />}
-    </>
   );
 }
 
@@ -362,8 +254,8 @@ export default function DashboardScreen() {
             {total ? <Text className="font-body text-caption text-onHero">{`${doneCount} of ${total} done`}</Text> : null}
           </View>
           {total ? (
-            <View className="mt-4 h-bar overflow-hidden rounded-full bg-onHero/30">
-              <View className="h-bar rounded-full bg-onHero" style={{ width: `${(doneCount / total) * 100}%` }} />
+            <View className="mt-4">
+              <HeroBar ratio={doneCount / total} />
             </View>
           ) : null}
         </Pressable>
@@ -435,15 +327,7 @@ export default function DashboardScreen() {
             );
           })
         )}
-        {total > ordered.length && (
-          <Pressable
-            onPress={() => router.push('/tasks' as Href)}
-            accessibilityRole="button"
-            className="min-h-tap items-center justify-center border-t border-line active:bg-background"
-          >
-            <Text className="font-body-medium text-caption text-primary">See all {total} tasks</Text>
-          </Pressable>
-        )}
+        {total > ordered.length && <MoreRow label={`See all ${total} tasks`} onPress={() => router.push('/tasks' as Href)} />}
       </ListCard>
 
       <FeatureGrid isManager={isManager} />
@@ -469,7 +353,13 @@ export default function DashboardScreen() {
           activeBalances
             .slice(0, 6)
             .map((balance, i) => (
-              <HouseRow key={balance.id} balance={balance} last={i === Math.min(activeBalances.length, 6) - 1} />
+              <HouseRow
+                key={balance.id}
+                id={balance.house_id}
+                name={balance.house?.name ?? 'House'}
+                balance={balance}
+                last={i === Math.min(activeBalances.length, 6) - 1}
+              />
             ))
         )}
       </ListCard>
@@ -487,13 +377,7 @@ export default function DashboardScreen() {
               <TeamRow key={stat.member.id} stat={stat} last={i === Math.min(teamSummary.members.length, 4) - 1} />
             ))}
             {teamSummary.members.length > 4 && (
-              <Pressable
-                onPress={() => router.push('/team')}
-                accessibilityRole="button"
-                className="min-h-tap items-center justify-center border-t border-line active:bg-background"
-              >
-                <Text className="font-body-medium text-caption text-primary">See all {teamSummary.members.length} people</Text>
-              </Pressable>
+              <MoreRow label={`See all ${teamSummary.members.length} people`} onPress={() => router.push('/team')} />
             )}
           </ListCard>
         </>

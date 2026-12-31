@@ -19,10 +19,12 @@ import { Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
-type Feature = {
+export type Feature = {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
   href: string;
+  /** Things waiting there, shown on the tile. Hidden at 0. */
+  count?: number;
 };
 
 const COLUMNS = 4;
@@ -73,14 +75,19 @@ function Tile({ feature }: { feature: Feature }) {
       onPressIn={() => scale.set(withSpring(0.92, SPRING))}
       onPressOut={() => scale.set(withSpring(1, SPRING))}
       accessibilityRole="button"
-      accessibilityLabel={feature.label}
+      accessibilityLabel={feature.count ? `${feature.label}, ${feature.count} waiting` : feature.label}
       style={styles.cell}
     >
       <Animated.View style={[styles.tile, style]}>
         <View style={[styles.icon, PANE[scheme]]}>
           <Ionicons name={feature.icon} size={28} color={theme.primary} />
+          {feature.count ? (
+            <View className="absolute -right-1 -top-1 min-w-[24px] items-center rounded-full bg-warningFill px-1 py-px">
+              <Text className="font-body-semibold text-tab text-warning">{feature.count > 9 ? '9+' : feature.count}</Text>
+            </View>
+          ) : null}
         </View>
-        <Text className="font-body-medium text-caption text-ink" numberOfLines={1}>
+        <Text className="text-center font-body-medium text-caption text-ink" numberOfLines={2}>
           {feature.label}
         </Text>
       </Animated.View>
@@ -88,15 +95,26 @@ function Tile({ feature }: { feature: Feature }) {
   );
 }
 
-function Row({ items }: { items: Feature[] }) {
+function Row({ items, columns = COLUMNS }: { items: Feature[]; columns?: number }) {
   return (
     <View style={styles.row}>
       {items.map((f) => (
         <Tile key={f.label} feature={f} />
       ))}
       {/* Pad the last row so its tiles keep the same width as a full row's. */}
-      {Array.from({ length: COLUMNS - items.length }, (_, i) => (
+      {Array.from({ length: columns - items.length }, (_, i) => (
         <View key={`pad${i}`} style={styles.cell} />
+      ))}
+    </View>
+  );
+}
+
+/** The same tiles for one screen's own actions, three to a row so longer names fit. */
+export function Shortcuts({ items }: { items: Feature[] }) {
+  return (
+    <View>
+      {Array.from({ length: Math.ceil(items.length / 3) }, (_, i) => (
+        <Row key={i} items={items.slice(i * 3, i * 3 + 3)} columns={3} />
       ))}
     </View>
   );

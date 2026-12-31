@@ -6,7 +6,8 @@ import Feather from '@expo/vector-icons/Feather';
 import { AdjustmentScale } from '@/components/adjustment-scale';
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
 import { Glass } from '@/components/ui/glass';
-import { Divider, HeroButton, HeroFigure, ListCard, Page, SectionHead } from '@/components/ui/page';
+import { ScoreRow } from '@/components/score-row';
+import { Divider, HeroButton, HeroFigure, ListCard, MoreRow, Page, SectionHead } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,7 +16,6 @@ import { useGetData, type Paginated } from '@/lib/api';
 import { monthRange, clampAdjustment } from '@/lib/farm';
 import { formatMoney, formatSignedPoints } from '@/lib/format';
 import { monthOffsetFor, recordForMonth, signedPercent, splitPoints } from '@/lib/performance-view';
-import { humanise } from '@/lib/profile-format';
 import type { ScoreEntry, PayrollRecord } from '@/lib/types';
 import { useNow } from '@/lib/use-now';
 
@@ -155,15 +155,7 @@ export default function PerformanceScreen() {
               </View>
             ))}
             {entries.length > SHOWN ? (
-              <Pressable
-                onPress={() => setAllScores((v) => !v)}
-                accessibilityRole="button"
-                className="min-h-tap items-center justify-center border-t border-line active:bg-background"
-              >
-                <Text className="font-body-medium text-caption text-primary">
-                  {allScores ? 'Show less' : `Show all ${entries.length}`}
-                </Text>
-              </Pressable>
+              <MoreRow label={allScores ? 'Show less' : `Show all ${entries.length}`} onPress={() => setAllScores((v) => !v)} />
             ) : null}
           </>
         )}
@@ -220,37 +212,6 @@ function LoadingRows() {
     <View className="gap-6 p-4">
       <Skeleton height={40} />
       <Skeleton height={40} />
-    </View>
-  );
-}
-
-/** One score: its points, what it was for, why, and who gave it. The reason is never cut short: this is the
- *  only place a worker sees why they were scored. */
-function ScoreRow({ entry }: { entry: ScoreEntry }) {
-  const good = entry.points > 0;
-  const date = new Date(entry.incident_date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  const from = [entry.given_by?.name, date].filter(Boolean).join(', ');
-  return (
-    <View
-      accessible
-      accessibilityLabel={[`${formatSignedPoints(entry.points)} points`, humanise(entry.criterion), entry.reason, from]
-        .filter(Boolean)
-        .join(', ')}
-      className="flex-row gap-4 p-4"
-    >
-      <View
-        className={`items-center justify-center rounded-control ${good ? 'bg-success/10' : 'bg-errorFill'}`}
-        style={{ width: 48, height: 48 }}
-      >
-        <Text className={`font-body-semibold text-body ${good ? 'text-success' : 'text-error'}`}>
-          {formatSignedPoints(entry.points)}
-        </Text>
-      </View>
-      <View className="flex-1">
-        <Text className="font-body-medium text-body text-ink">{humanise(entry.criterion)}</Text>
-        {entry.reason ? <Text className="font-body text-caption text-ink">{entry.reason}</Text> : null}
-        <Text className="font-body text-caption text-muted">{from}</Text>
-      </View>
     </View>
   );
 }

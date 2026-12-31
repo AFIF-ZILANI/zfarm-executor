@@ -1,63 +1,61 @@
-import { useState } from 'react';
-import { RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
+/** @jsxImportSource nativewind */
+import { Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { HouseHero, LogTile, ShortcutTile } from '@/components/house-detail-parts';
-import { StockPreviewCard, useStockPreview } from '@/components/stock-history';
-import { HouseSuppliesCard, HouseUnitsCard } from '@/components/house-stock';
+import { Shortcuts } from '@/components/feature-grid';
 import { HouseActivityCard, useHouseActivityPreview } from '@/components/house-activity';
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { SyncBanner } from '@/components/ui/sync-banner';
-import { LedgerRow } from '@/components/ui/ledger-row';
+import { houseMeta } from '@/components/house-row';
+import { HouseSuppliesCard, HouseUnitsCard } from '@/components/house-stock';
+import { StockPreviewCard, useStockPreview } from '@/components/stock-history';
+import { TaskRow } from '@/components/task-row';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import type { IconName } from '@/components/ui/icon';
+import { Divider, HeroBar, ListCard, Page, RowIcon, SectionHead, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AppText } from '@/components/ui/text';
-import { Icon, type IconName } from '@/components/ui/icon';
-import { Spacing, type ThemeColor } from '@/constants/theme';
+import { SyncBanner } from '@/components/ui/sync-banner';
+import { VaccineRow } from '@/components/vaccine-row';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useGetData, type Paginated } from '@/lib/api';
-import { formatTime } from '@/lib/format';
-import { freshness, newestIso } from '@/lib/house-detail';
-import { dayOfCycle } from '@/lib/farm';
+import { dayOfCycle, expectedCycleDays } from '@/lib/farm';
+import { formatBatchCode, formatTime } from '@/lib/format';
 import { activityStamp } from '@/lib/house-activity';
-import { nextVaccine, type VaccineScheduleRow } from '@/lib/vaccine-schedule';
-import { VaccineRow } from '@/components/vaccine-row';
+import { daysLeft, freshness, newestIso, type Freshness } from '@/lib/house-detail';
+import { cycleProgress } from '@/lib/houses-summary';
+import { goBack } from '@/lib/nav';
+import { humanise } from '@/lib/profile-format';
+import { dueLabel } from '@/lib/tasks-view';
 import type { BatchHouseBalance, House, TaskAssignment } from '@/lib/types';
 import { useNow } from '@/lib/use-now';
+import { nextVaccine, type VaccineScheduleRow } from '@/lib/vaccine-schedule';
 
 type Dated = { id: string; date?: string; recorded_at?: string };
 
 const when = (row: Dated | undefined) => row?.date ?? row?.recorded_at ?? null;
-
-/** Pull-to-refresh stops spinning after this even if requests are paused (offline). */
-const REFRESH_TIMEOUT_MS = 6000;
 
 const LOGS: {
   key: 'mortality' | 'feed' | 'weight' | 'environment' | 'treatment';
   label: string;
   path: string;
   icon: IconName;
-  tint: Extract<ThemeColor, 'tintRed' | 'tintAmber' | 'tintBlue' | 'tintGreen'>;
 }[] = [
-  { key: 'mortality', label: 'Mortality', path: '/log/mortality', icon: 'alert-circle', tint: 'tintRed' },
-  { key: 'feed', label: 'Feed', path: '/use-supplies', icon: 'package', tint: 'tintAmber' },
-  { key: 'weight', label: 'Weight', path: '/log/weight', icon: 'bar-chart-2', tint: 'tintBlue' },
-  { key: 'environment', label: 'Environment', path: '/log/environment', icon: 'thermometer', tint: 'tintBlue' },
-  { key: 'treatment', label: 'Treatment', path: '/log/treatment', icon: 'plus-square', tint: 'tintGreen' },
+  { key: 'mortality', label: 'Mortality', path: '/log/mortality', icon: 'alert-circle' },
+  { key: 'feed', label: 'Feed', path: '/use-supplies', icon: 'package' },
+  { key: 'weight', label: 'Weight', path: '/log/weight', icon: 'bar-chart-2' },
+  { key: 'environment', label: 'Environment', path: '/log/environment', icon: 'thermometer' },
+  { key: 'treatment', label: 'Treatment', path: '/log/treatment', icon: 'plus-square' },
 ];
 
 /** docs/house-detail-redesign-design.md — the house you're standing in: its birds and cycle, what is
  *  still to log today, stock actions for this house, and its open tasks. */
 export default function HouseDetailScreen() {
-  const theme = useTheme();
-  const { width } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id: string }>();
   // Read once and refreshed on pull-down: new Date() during render is impure.
   const [now, setNow] = useNow();
-  const [refreshing, setRefreshing] = useState(false);
 
   const houseQ = useGetData<House>(`/houses/${id}`, ['houses', id]);
   // Not `limit=1`: the server returns a house's balances newest-updated first with no quantity filter, so a
@@ -115,26 +113,17 @@ export default function HouseDetailScreen() {
     (houseQ.isPending && houseQ.fetchStatus === 'paused') ||
     (balanceQ.isPending && balanceQ.fetchStatus === 'paused');
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      setNow(new Date());
-      // Offline, refetches are paused and never settle: don't wait for them forever.
-      const refetches: Promise<unknown>[] = [houseQ, balanceQ, mortality, consumption, weight, environment, tasks, used, activity].map(
-        (q) => q.refetch(),
-      );
-      refetches.push(
-        queryClient.refetchQueries({ queryKey: ['stock-units', 'house', id] }),
-        queryClient.refetchQueries({ queryKey: ['items'] }),
-      );
-      if (batchId) refetches.push(medications.refetch(), vaccinations.refetch(), vaccinesQ.refetch());
-      await Promise.race([
-        Promise.allSettled(refetches),
-        new Promise((resolve) => setTimeout(resolve, REFRESH_TIMEOUT_MS)),
-      ]);
-    } finally {
-      setRefreshing(false);
-    }
+  const refresh = () => {
+    setNow(new Date());
+    const refetches: Promise<unknown>[] = [houseQ, balanceQ, mortality, consumption, weight, environment, tasks, used, activity].map(
+      (q) => q.refetch(),
+    );
+    refetches.push(
+      queryClient.refetchQueries({ queryKey: ['stock-units', 'house', id] }),
+      queryClient.refetchQueries({ queryKey: ['items'] }),
+    );
+    if (batchId) refetches.push(medications.refetch(), vaccinations.refetch(), vaccinesQ.refetch());
+    return Promise.allSettled(refetches);
   };
 
   const lastLogged: Record<(typeof LOGS)[number]['key'], string | null> = {
@@ -145,8 +134,6 @@ export default function HouseDetailScreen() {
     treatment: newestIso(when(medications.data?.results[0]), when(vaccinations.data?.results[0])),
   };
 
-  // floor: rounding up by a fraction would make three tiles overflow the row and wrap to two.
-  const tileWidth = Math.floor((width - 2 * Spacing.xl - 2 * Spacing.md) / 3);
   const withHouse = (path: string) => `${path}?house_id=${id}` as Href;
   const openTasks = tasks.data?.results ?? [];
   const vaccineRows = vaccinesQ.data ?? [];
@@ -155,163 +142,206 @@ export default function HouseDetailScreen() {
   const nextShot = nextVaccine(vaccineRows, today, id);
   const openVaccines = () => router.push(`/vaccines/${batchId}?house_id=${id}` as Href);
 
+  if (!ready || failed || !house) {
+    return (
+      <Page hero={<HeroTitle title={house?.name ?? 'House'} leading="back" onLeave={goBack} />} onRefresh={refresh}>
+        <SyncBanner />
+        <StateCard>
+          {offlineNoData ? (
+            <EmptyState
+              compact
+              icon="wifi-off"
+              tint="surfaceAlt"
+              title="You're offline."
+              body="This house loads when you're back online."
+            />
+          ) : !ready ? (
+            <View className="gap-6 p-4">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} height={48} />
+              ))}
+            </View>
+          ) : (
+            <LoadFailed
+              what="this house"
+              onRetry={() => void Promise.all([houseQ.refetch(), balanceQ.refetch()])}
+            />
+          )}
+        </StateCard>
+      </Page>
+    );
+  }
+
+  const batch = running ? balance?.batch : undefined;
+  const expected = batch ? expectedCycleDays(batch) : 0;
+  const progress = batch ? cycleProgress(today, expected) : null;
+
+  const hero = (
+    <>
+      <HeroTitle title={house.name} subtitle={houseMeta(house)} leading="back" onLeave={goBack} />
+      <Glass tone="hero" style={{ marginTop: Spacing.xxl, padding: Spacing.md }}>
+        {running && balance ? (
+          <>
+            <Text className="font-body-semibold text-hero text-onHero">{balance.quantity.toLocaleString()}</Text>
+            <View className="flex-row items-baseline justify-between gap-2">
+              <Text className="font-body text-caption text-onHero">Live birds</Text>
+              {batch ? (
+                <Text className="font-body text-caption text-onHero">
+                  {humanise(batch.breed)}, {formatBatchCode(batch.batch_code, balance.batch_id)}
+                </Text>
+              ) : null}
+            </View>
+            {progress ? (
+              <View className="mt-4 gap-2">
+                <HeroBar ratio={progress.ratio} />
+                <View className="flex-row justify-between gap-2">
+                  <Text className="font-body text-caption text-onHero">{progress.label}</Text>
+                  <Text className="font-body-medium text-caption text-onHero">{daysLeft(today, expected).text}</Text>
+                </View>
+              </View>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <Text className="font-body-semibold text-figure text-onHero">Empty house</Text>
+            <Text className="font-body text-caption text-onHero">Logging needs a batch in this house.</Text>
+          </>
+        )}
+      </Glass>
+    </>
+  );
+
   return (
-    <Screen
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
-      }
-    >
-      <Header title={house?.name ?? 'House'} leading="back" />
+    <Page hero={hero} onRefresh={refresh}>
       <SyncBanner />
 
-      {offlineNoData ? (
-        <Card style={styles.state}>
-          <EmptyState
-            compact
-            icon="wifi-off"
-            tint="surfaceAlt"
-            title="You're offline."
-            body="This house loads when you're back online."
-          />
-        </Card>
-      ) : !ready ? (
-        <View style={styles.state}>
-          <Skeleton height={200} />
-        </View>
-      ) : failed || !house ? (
-        <Card style={styles.state}>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load this house."
-            action={{
-              label: 'Retry',
-              onPress: () => void Promise.all([houseQ.refetch(), balanceQ.refetch()]),
-            }}
-          />
-        </Card>
-      ) : (
+      {/* A row that opens a form which cannot submit is worse than no row: logging needs a batch. */}
+      {running ? (
         <>
-          <HouseHero house={house} balance={balance} />
-
-          {/* A tile that opens a form which cannot submit is worse than no tile: logging needs a batch. */}
-          {running ? (
-            <>
-              <AppText variant="eyebrow" color="muted" style={styles.section}>
-                Today&apos;s records
-              </AppText>
-              <View style={styles.tiles}>
-                {LOGS.map((log) => (
-                  <LogTile
-                    key={log.key}
-                    label={log.label}
-                    icon={log.icon}
-                    tint={log.tint}
-                    freshness={freshness(lastLogged[log.key], now)}
-                    width={tileWidth}
-                    onPress={() => router.push(withHouse(log.path))}
-                  />
-                ))}
-              </View>
-            </>
-          ) : null}
-
-          {/* Stock actions straight after the record tiles, above everything that loads late (vaccines,
-              activity): they used to render first and then jump down under the worker's thumb. */}
-          <AppText variant="eyebrow" color="muted" style={styles.section}>
-            Stock
-          </AppText>
-          <View style={styles.shortcuts}>
-            <ShortcutTile
-              label="Move to house"
-              icon="arrow-right"
-              onPress={() => router.push(withHouse('/scan/allocate'))}
-            />
-            <ShortcutTile
-              label="Use an item"
-              icon="box"
-              onPress={() => router.push(withHouse('/scan/consume'))}
-            />
-            <ShortcutTile
-              label="Use supplies"
-              icon="package"
-              onPress={() => router.push(withHouse('/use-supplies'))}
-            />
-          </View>
-
-          {running ? (
-            <>
-              {/* Treatments are per batch, so the plan opens for the batch in this house, not the house. */}
-              {vaccineRows.length && balance?.batch ? (
-                <Card
-                  rows
-                  eyebrow="Vaccines"
-                  action="All"
-                  onActionPress={openVaccines}
-                  style={styles.card}
-                >
-                  {nextShot ? (
-                    <VaccineRow
-                      row={nextShot}
-                      today={today}
-                      startingDate={balance.batch.starting_date}
-                      houseId={id}
-                      last
-                      onPress={
-                        nextShot.day <= today
-                          ? () =>
-                              router.push(
-                                `/vaccines/confirm?id=${nextShot.id}&batch_id=${batchId}&house_id=${id}` as Href,
-                              )
-                          : openVaccines
-                      }
-                    />
-                  ) : (
-                    <LedgerRow gutterNode={<Icon name="check" size={20} color="success" />} last onPress={openVaccines}>
-                      <AppText variant="bodyStrong">All vaccines done here</AppText>
-                    </LedgerRow>
-                  )}
-                </Card>
-              ) : null}
-            </>
-          ) : null}
-
-          <HouseActivityCard houseId={id} results={activity.data?.results} stamp={(e) => activityStamp(e, now)} />
-
-          {/* Each omitted entirely until there is something to show. What's here now, then what was used. */}
-          <HouseUnitsCard houseId={id} section="sealed" />
-          <HouseUnitsCard houseId={id} section="in-use" />
-          <HouseSuppliesCard houseId={id} />
-          <StockPreviewCard kind="used" houseId={id} results={used.data?.results} />
-
-          {openTasks.length > 0 ? (
-            <Card rows eyebrow="Open tasks" note={String(openTasks.length)} style={styles.card}>
-              {openTasks.map((task, i) => (
-                <LedgerRow
-                  key={task.id}
-                  gutter={formatTime(task.due_at)}
-                  last={i === openTasks.length - 1}
-                  onPress={() => router.push(`/tasks/${task.id}` as Href)}
-                >
-                  <AppText variant="bodyStrong">{task.title}</AppText>
-                  <AppText variant="caption" color="muted">
-                    {task.employee?.profile?.name ?? 'Unassigned'}
-                  </AppText>
-                </LedgerRow>
-              ))}
-            </Card>
-          ) : null}
+          <SectionHead title="Today's records" />
+          <ListCard>
+            {LOGS.map((log, i) => (
+              <RecordRow
+                key={log.key}
+                label={log.label}
+                icon={log.icon}
+                freshness={freshness(lastLogged[log.key], now)}
+                onPress={() => router.push(withHouse(log.path))}
+                last={i === LOGS.length - 1}
+              />
+            ))}
+          </ListCard>
         </>
-      )}
-    </Screen>
+      ) : null}
+
+      {/* Stock actions straight after the records, above everything that loads late (vaccines, activity):
+          they used to render first and then jump down under the worker's thumb. */}
+      <SectionHead title="Stock" />
+      <Shortcuts
+        items={[
+          { label: 'Move to house', icon: 'arrow-forward', href: `/scan/allocate?house_id=${id}` },
+          { label: 'Use an item', icon: 'cube', href: `/scan/consume?house_id=${id}` },
+          { label: 'Use supplies', icon: 'basket', href: `/use-supplies?house_id=${id}` },
+        ]}
+      />
+
+      {/* Treatments are per batch, so the plan opens for the batch in this house, not the house. */}
+      {batch && vaccineRows.length ? (
+        <>
+          <SectionHead title="Vaccines" action="See all" onAction={openVaccines} />
+          <ListCard>
+            {nextShot ? (
+              <VaccineRow
+                row={nextShot}
+                today={today}
+                startingDate={batch.starting_date}
+                houseId={id}
+                last
+                onPress={
+                  nextShot.day <= today
+                    ? () =>
+                        router.push(`/vaccines/confirm?id=${nextShot.id}&batch_id=${batchId}&house_id=${id}` as Href)
+                    : openVaccines
+                }
+              />
+            ) : (
+              <Pressable
+                onPress={openVaccines}
+                accessibilityRole="button"
+                className="flex-row items-center gap-4 p-4 active:bg-background"
+              >
+                <RowIcon icon="check" tone="success" />
+                <Text className="flex-1 font-body-medium text-body text-ink">All vaccines done here</Text>
+              </Pressable>
+            )}
+          </ListCard>
+        </>
+      ) : null}
+
+      <HouseActivityCard houseId={id} results={activity.data?.results} stamp={(e) => activityStamp(e, now)} />
+
+      {/* Each omitted entirely until there is something to show. What's here now, then what was used. */}
+      <HouseUnitsCard houseId={id} section="sealed" />
+      <HouseUnitsCard houseId={id} section="in-use" />
+      <HouseSuppliesCard houseId={id} />
+      <StockPreviewCard kind="used" houseId={id} results={used.data?.results} />
+
+      {openTasks.length > 0 ? (
+        <>
+          <SectionHead title="Open tasks" note={String(openTasks.length)} />
+          <ListCard>
+            {openTasks.map((task, i) => {
+              const overdue = new Date(task.due_at).getTime() < now.getTime();
+              return (
+                <TaskRow
+                  key={task.id}
+                  // Every one is in this house, so the line under the title says who has it instead.
+                  task={{ title: task.title, location_note: task.employee?.profile?.name ?? 'Unassigned', house: null }}
+                  state={overdue ? 'overdue' : 'open'}
+                  when={formatTime(task.due_at)}
+                  note={dueLabel(task.due_at, now) || undefined}
+                  onPress={() => router.push(`/tasks/${task.id}` as Href)}
+                  last={i === openTasks.length - 1}
+                />
+              );
+            })}
+          </ListCard>
+        </>
+      ) : null}
+    </Page>
   );
 }
 
-const styles = StyleSheet.create({
-  state: { marginTop: Spacing.md },
-  section: { marginTop: Spacing.xl, marginBottom: Spacing.sm, paddingHorizontal: Spacing.xs },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
-  shortcuts: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
-  card: { marginTop: Spacing.xl },
-});
+/** One thing to log, which also answers "has this been done today?": a check and the word, never colour alone. */
+function RecordRow({
+  label,
+  icon,
+  freshness: { text, today },
+  onPress,
+  last,
+}: {
+  label: string;
+  icon: IconName;
+  freshness: Freshness;
+  onPress: () => void;
+  last: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`Log ${label.toLowerCase()}. ${text}`}
+        className="flex-row items-center gap-4 px-4 py-2 active:bg-background"
+      >
+        <RowIcon icon={icon} />
+        <Text className="flex-1 font-body-medium text-body text-ink">{label}</Text>
+        {today ? <Feather name="check" size={16} color={theme.success} /> : null}
+        <Text className={`font-body text-caption ${today ? 'text-success' : 'text-muted'}`}>{text}</Text>
+        <Feather name="chevron-right" size={24} color={theme.muted} />
+      </Pressable>
+      {last ? null : <Divider />}
+    </>
+  );
+}
