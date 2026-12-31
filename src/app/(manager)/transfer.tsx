@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, View, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 
 import { FormCard } from '@/components/ui/form-card';
 import { FormScreen } from '@/components/ui/form-screen';
@@ -9,16 +9,21 @@ import { PickerField } from '@/components/ui/picker-field';
 import { NumberField } from '@/components/ui/number-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { AppText } from '@/components/ui/text';
-import { Icon } from '@/components/ui/icon';
+import { useResolvedBatch } from '@/components/ui/batch-resolver';
+import { Button } from '@/components/ui/button';
+import { StockChange, changeRow } from '@/components/stock-change';
 import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { useGetData, type Paginated } from '@/lib/api';
 import type { Batch, BatchHouseBalance, House } from '@/lib/types';
 import { goBack } from '@/lib/nav';
-import { useTheme } from '@/hooks/use-theme';
+import { ask } from '@/lib/ask';
+import { useProblems } from '@/lib/use-problems';
 
 type Reason = 'TRANSFER' | 'ADJUSTMENT';
+
+const birds = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'bird' : 'birds'}`;
 
 /**
  * docs/layout/16-house-transfer.md. This write decrements/increments
@@ -35,7 +40,6 @@ type Reason = 'TRANSFER' | 'ADJUSTMENT';
  * never appears in the reason toggle.
  */
 export default function TransferScreen() {
-  const theme = useTheme();
   const { employee } = useSession();
   const submit = useQueuedSubmit();
 
@@ -56,11 +60,31 @@ export default function TransferScreen() {
   const quantityNum = Number(quantity);
   // Moving birds to the house they are already in changes nothing, and would still be recorded as a move.
   const sameHouse = !!fromBalance && !!toHouse && fromBalance.house_id === toHouse.id;
-  const isValid =
-    !!batch && !!fromBalance && !!toHouse && !sameHouse && quantityNum > 0 && Number.isInteger(quantityNum);
   const overCount = !!fromBalance && quantityNum > fromBalance.quantity;
+  // What the other house holds now, for the before and after. Null until it is known: "0 birds" would be a claim.
+  const target = useResolvedBatch(toHouse?.id);
+  const targetNow = target.isLoading || target.failed ? null : (target.balance?.quantity ?? 0);
 
-  const doSubmit = async () => {
+  const sameHouseError = 'Pick a different house from the one the birds are in.';
+  const { shown, attempt, check } = useProblems({
+    batch: batch ? undefined : 'Pick the batch.',
+    from: fromBalance ? undefined : 'Pick where the birds are now.',
+    to: !toHouse ? 'Pick where the birds go.' : sameHouse ? sameHouseError : undefined,
+    quantity: quantityNum > 0 && Number.isInteger(quantityNum) ? undefined : 'Enter how many birds to move.',
+  });
+
+  const changes = (moved: number | null) =>
+    fromBalance && toHouse && !sameHouse
+      ? [
+          changeRow({ name: fromBalance.house?.name ?? '', type: 'HOUSE', now: fromBalance.quantity, delta: moved && -moved, format: birds }),
+          ...(targetNow === null
+            ? []
+            : [changeRow({ name: toHouse.name, type: 'HOUSE', now: targetNow, delta: moved, format: birds })]),
+        ]
+      : null;
+  const rows = changes(quantityNum > 0 ? quantityNum : null);
+
+  const doSubmit = async (moved: number) => {
     if (!batch || !fromBalance || !toHouse || !employee) return;
     setSubmitting(true);
     try {
@@ -70,7 +94,7 @@ export default function TransferScreen() {
           batch_id: batch.id,
           from_house_id: fromBalance.house_id,
           to_house_id: toHouse.id,
-          quantity: quantityNum,
+          quantity: moved,
           reason,
         },
       });
@@ -80,36 +104,37 @@ export default function TransferScreen() {
     }
   };
 
-  const handleSubmit = () => {
-    // The dialog states the resulting balance, not just the quantity: "Move
-    // 500" is easy to approve, "House 2 will have 4,312" is what gets checked.
-    const remaining = fromBalance ? fromBalance.quantity - quantityNum : 0;
-    Alert.alert(
-      `Move ${quantityNum.toLocaleString()} birds?`,
-      overCount
-        ? `Only ${fromBalance?.quantity.toLocaleString()} are recorded in ${fromBalance?.house?.name}. This would leave ${remaining.toLocaleString()}.`
-        : `${fromBalance?.house?.name} will have ${remaining.toLocaleString()}. This can't be undone — a mistake needs a second, offsetting move.`,
+  const confirm = (moved: number) => {
+    const over = !!fromBalance && moved > fromBalance.quantity;
+    ask(
+      `Move ${birds(moved)}?`,
+      over ? `Only ${birds(fromBalance.quantity)} are recorded in ${fromBalance.house?.name}. Check the count first.` : `Batch ${batch?.batch_code}`,
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Move', style: overCount ? 'destructive' : 'default', onPress: doSubmit },
+        { text: 'Yes, move them', style: over ? 'destructive' : 'default', onPress: () => void doSubmit(moved) },
+        { text: 'Go back', style: 'cancel' },
       ],
+      <StockChange rows={changes(moved) ?? []} />,
     );
+  };
+
+  const moveAll = () => {
+    if (!fromBalance) return;
+    setQuantity(String(fromBalance.quantity));
+    if (toHouse && !sameHouse) confirm(fromBalance.quantity);
+    else check();
   };
 
   return (
     <FormScreen
       title="Move birds"
-      hint="Birds move between houses. Both houses' live counts change."
+      attempt={attempt}
       dirty={!!batch || !!quantity}
       submit={{
         label:
-          quantityNum > 0
-            ? `Move ${quantityNum.toLocaleString()} birds`
-            : reason === 'TRANSFER'
-              ? 'Move birds'
-              : 'Record correction',
-        onPress: handleSubmit,
-        disabled: !isValid,
+          quantityNum > 0 ? `Move ${birds(quantityNum)}` : reason === 'TRANSFER' ? 'Move birds' : 'Record correction',
+        onPress: () => {
+          if (check()) confirm(quantityNum);
+        },
         loading: submitting,
       }}
     >
@@ -128,9 +153,10 @@ export default function TransferScreen() {
         />
       </View>
 
-      <FormCard title="Which birds, from where">
+      <FormCard>
         <BatchPicker
           value={batch}
+          error={shown.batch}
           onChange={(b) => {
             setBatch(b);
             // The house list below is scoped to houses this batch occupies.
@@ -144,51 +170,49 @@ export default function TransferScreen() {
           options={occupiedHouses}
           getKey={(b) => b.house_id}
           getLabel={(b) => b.house?.name ?? b.house_id}
-          getSubLabel={(b) => `${b.quantity.toLocaleString()} birds`}
+          getSubLabel={(b) => birds(b.quantity)}
           onChange={setFromBalance}
+          error={shown.from}
+          helper={fromBalance ? `${birds(fromBalance.quantity)} there now` : undefined}
           loading={balancesLoading}
           onRetry={balancesFailed && !balances ? () => void refetchBalances() : undefined}
           emptyLabel={batch ? 'This batch has no birds in any house.' : 'Pick a batch first.'}
         />
-      </FormCard>
-
-      <View style={styles.arrow}>
-        <View style={[styles.arrowDot, { backgroundColor: theme.surfaceAlt }]}>
-          <Icon name="arrow-down" size={20} color="muted" />
-        </View>
-      </View>
-
-      <FormCard title="To where, how many">
         <HousePicker
           value={toHouse}
           onChange={setToHouse}
           label="To"
-          error={sameHouse ? 'Pick a different house from the one the birds are in.' : undefined}
+          error={shown.to ?? (sameHouse ? sameHouseError : undefined)}
         />
+      </FormCard>
 
+      <FormCard title="How many?">
         <NumberField
           label="Quantity"
           value={quantity}
           onChangeText={setQuantity}
           unit="birds"
           allowDecimal={false}
+          steppers
+          error={shown.quantity}
           warn={overCount}
-          helper={
-            !fromBalance || quantityNum <= 0
-              ? undefined
-              : overCount
-                ? `${fromBalance.house?.name} only has ${fromBalance.quantity.toLocaleString()}.`
-                : `${fromBalance.house?.name} keeps ${(fromBalance.quantity - quantityNum).toLocaleString()}`
-          }
-          helperColor={overCount ? 'critical' : 'muted'}
+          helper={overCount ? `Only ${birds(fromBalance.quantity)} are recorded there. Check the count.` : undefined}
+          helperColor="warning"
         />
+        {fromBalance ? (
+          <Button label={`Move all ${birds(fromBalance.quantity)}`} variant="secondary" onPress={moveAll} block />
+        ) : null}
       </FormCard>
+
+      {rows ? (
+        <FormCard title="What will change">
+          <StockChange rows={rows} />
+        </FormCard>
+      ) : null}
     </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
   group: { gap: Spacing.sm },
-  arrow: { alignItems: 'center', marginVertical: -Spacing.xs },
-  arrowDot: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });

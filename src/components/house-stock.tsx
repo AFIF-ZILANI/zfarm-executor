@@ -1,6 +1,6 @@
 /** @jsxImportSource nativewind */
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
@@ -25,6 +25,7 @@ import { scanErrorMessage } from '@/lib/scan';
 import { unitUseBody } from '@/lib/scan-actions';
 import { formatStock, type StockRow } from '@/lib/stock-summary';
 import type { House, Item, StockUnit } from '@/lib/types';
+import { ask } from '@/lib/ask';
 
 const PREVIEW = 5;
 
@@ -99,7 +100,7 @@ function useUnitAction(houseId: string) {
     } catch (err) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       const message = err instanceof ApiError ? scanErrorMessage(err.status, err.message) : 'Something went wrong.';
-      Alert.alert(action === 'start' ? "Couldn't start it" : "Couldn't record it", message);
+      ask(action === 'start' ? "Couldn't start it" : "Couldn't record it", message);
     } finally {
       setBusy(null);
     }
@@ -110,9 +111,9 @@ function useUnitAction(houseId: string) {
     if (action === 'start') return void send(unit, 'start');
     // Finishing logs what was left as used and can't be taken back from the phone: ask first.
     const name = unit.purchase_item?.item.name ?? 'this unit';
-    Alert.alert(`${name} ${codeTail(unit.id)} consumed?`, 'What was left in it is recorded as used in this house.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Consumed', style: 'destructive', onPress: () => void send(unit, 'finish') },
+    ask(`${name} ${codeTail(unit.id)} all used up?`, 'What was left in it is recorded as used in this house.', [
+      { text: 'Go back', style: 'cancel' },
+      { text: 'Yes, used up', style: 'destructive', onPress: () => void send(unit, 'finish') },
     ]);
   };
 

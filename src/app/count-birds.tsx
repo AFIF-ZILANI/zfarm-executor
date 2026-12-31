@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Modal, StyleSheet, View } from 'react-native';
+import { BackHandler, Modal, StyleSheet, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -28,6 +28,7 @@ import { connectToLaptop, loadWebRTC, NEEDS_INSTALLED_APP, type BirdStream } fro
 import { formatTime } from '@/lib/format';
 import { goBack } from '@/lib/nav';
 import { useSession } from '@/lib/session';
+import { ask } from '@/lib/ask';
 
 const HISTORY_KEY = 'fms:bird-counts';
 const LAPTOP_KEY = 'fms:bird-laptop';
@@ -71,7 +72,7 @@ export default function CountBirdsScreen() {
     saved.current = saveCount(saved.current, next);
     setHistory(saved.current);
     AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(saved.current)).catch(() =>
-      Alert.alert("Couldn't save the count", 'Write the number down before closing this page.'),
+      ask("Couldn't save the count", 'Write the number down before closing this page.'),
     );
   }, []);
 
@@ -106,7 +107,7 @@ export default function CountBirdsScreen() {
         },
         lost: () => {
           disconnect();
-          Alert.alert('Connection lost', 'The laptop stopped answering. Any count in progress was saved and marked not reliable.');
+          ask('Connection lost', 'The laptop stopped answering. Any count in progress was saved and marked not reliable.');
         },
       });
       if (gone.current) return next.close();
@@ -115,7 +116,7 @@ export default function CountBirdsScreen() {
       setLaptop(address);
       AsyncStorage.setItem(LAPTOP_KEY, address).catch(() => {});
     } catch (e) {
-      if (!gone.current) Alert.alert("Couldn't connect", e instanceof Error ? e.message : 'Something went wrong. Try again.');
+      if (!gone.current) ask("Couldn't connect", e instanceof Error ? e.message : 'Something went wrong. Try again.');
     } finally {
       setConnecting(false);
     }
@@ -123,7 +124,7 @@ export default function CountBirdsScreen() {
 
   const leave = useCallback(() => {
     if (!open.current) return goBack();
-    Alert.alert('Stop counting?', 'The count so far is saved, but marked not reliable. Use Stop counting to finish it properly.', [
+    ask('Stop counting?', 'The count so far is saved, but marked not reliable. Use Stop counting to finish it properly.', [
       { text: 'Keep counting', style: 'cancel' },
       { text: 'Leave', style: 'destructive', onPress: goBack },
     ]);

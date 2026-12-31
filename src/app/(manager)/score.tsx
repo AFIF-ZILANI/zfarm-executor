@@ -4,6 +4,7 @@ import { useLocalSearchParams } from 'expo-router';
 
 import { Avatar } from '@/components/ui/avatar';
 import { FormCard } from '@/components/ui/form-card';
+import { FieldError } from '@/components/ui/field-error';
 import { FormScreen } from '@/components/ui/form-screen';
 import { EmployeePicker, usePrefillEmployee } from '@/components/ui/employee-picker';
 import { TextField } from '@/components/ui/text-field';
@@ -13,6 +14,7 @@ import { AppText } from '@/components/ui/text';
 import { Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { monthRange } from '@/lib/farm';
 import { formatSignedPoints } from '@/lib/format';
@@ -48,7 +50,6 @@ export default function ScoreScreen() {
   const [criterion, setCriterion] = useState<Criterion | null>(null);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [touchedReason, setTouchedReason] = useState(false);
 
   const { from, to } = monthRange(new Date());
   const { data: scores } = useGetData<Paginated<ScoreEntry>>(
@@ -59,21 +60,16 @@ export default function ScoreScreen() {
   const mtd = (scores?.results ?? []).reduce((sum, s) => sum + s.points, 0);
 
   const points = criterion ? pointsFor(criterion) : 0;
-  const reasonMissing = touchedReason && reason.trim() === '';
-  const isValid =
-    !!employee &&
-    !!criterion &&
-    reason.trim() !== '' &&
-    !needsAdminPaperwork(criterion, points);
+  const { shown, attempt, check } = useProblems({
+    employee: employee ? undefined : 'Pick who this is about.',
+    criterion: criterion ? undefined : 'Pick what happened.',
+    reason: reason.trim() ? undefined : 'Write what happened.',
+  });
 
   const handleSubmit = async () => {
     // Validated before enqueueing: the server rejects blank, and a queued row
     // would dead-letter for a reason the manager can't see.
-    if (reason.trim() === '') {
-      setTouchedReason(true);
-      return;
-    }
-    if (!employee || !criterion || !actor) return;
+    if (!check() || !employee || !criterion || !actor || needsAdminPaperwork(criterion, points)) return;
 
     setSubmitting(true);
     try {
@@ -110,11 +106,11 @@ export default function ScoreScreen() {
     <FormScreen
       title="Rate"
       hint="Points go on this month's record and move their pay."
+      attempt={attempt}
       dirty={!!criterion || !!reason}
       submit={{
         label: criterion ? `Record ${formatSignedPoints(points)} points` : 'Record points',
         onPress: handleSubmit,
-        disabled: !isValid,
         loading: submitting,
       }}
     >
@@ -145,7 +141,7 @@ export default function ScoreScreen() {
         </ListCard>
       ) : (
         <FormCard>
-          <EmployeePicker value={employee} onChange={setEmployee} />
+          <EmployeePicker value={employee} onChange={setEmployee} error={shown.employee} />
         </FormCard>
       )}
 
@@ -162,6 +158,7 @@ export default function ScoreScreen() {
         onChange={switchKind}
       />
 
+      <FieldError error={shown.criterion} />
       <ListCard>
         {list.map((c, i) => {
           const on = criterion === c.value;
@@ -210,13 +207,10 @@ export default function ScoreScreen() {
         <TextField
           label="Reason"
           value={reason}
-          onChangeText={(t) => {
-            setReason(t);
-            setTouchedReason(true);
-          }}
+          onChangeText={setReason}
           placeholder="What happened?"
           multiline
-          error={reasonMissing ? 'A reason is required.' : undefined}
+          error={shown.reason}
         />
       </FormCard>
     </FormScreen>

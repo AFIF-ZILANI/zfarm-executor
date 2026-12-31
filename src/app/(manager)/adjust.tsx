@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, View, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { FormCard } from '@/components/ui/form-card';
@@ -12,9 +12,12 @@ import { TextField } from '@/components/ui/text-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { AppText } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
+import { StockChange, changeRow } from '@/components/stock-change';
 import { Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
+import { ask } from '@/lib/ask';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { useGetData, type Paginated } from '@/lib/api';
 import type { Item, StockByLocation, Warehouse } from '@/lib/types';
@@ -88,17 +91,19 @@ export default function AdjustScreen() {
   const delta = countedNum - onRecord;
   const noteRequired = reason === 'Other';
 
-  const isValid =
-    !!item &&
-    !!locationId &&
-    !stockFailed &&
-    hasCount &&
-    // A zero delta has nothing to record: InventoryAdjustment can't express
-    // "I counted and it matched", and a zero-quantity row would pollute the
-    // ledger with entries that mean nothing.
-    delta !== 0 &&
-    !!reason &&
-    (!noteRequired || note.trim() !== '');
+  const place = kind === 'house' ? house : warehouse;
+  const rows = place
+    ? [changeRow({ name: place.name, type: kind === 'house' ? 'HOUSE' : 'WAREHOUSE', now: onRecord, delta, format: amount })]
+    : [];
+  const { shown, attempt, check } = useProblems({
+    item: item ? undefined : 'Pick the item.',
+    place: place ? undefined : kind === 'house' ? 'Pick the house.' : 'Pick the warehouse.',
+    // A zero delta has nothing to record: InventoryAdjustment can't express "I counted and it matched", and a
+    // zero-quantity row would pollute the ledger with entries that mean nothing.
+    counted: !hasCount ? 'Enter what you counted.' : delta === 0 ? 'This matches the record, so there is nothing to report.' : undefined,
+    reason: reason ? undefined : 'Pick why it is different.',
+    note: noteRequired && note.trim() === '' ? 'Write what happened.' : undefined,
+  });
 
   const doSubmit = async () => {
     if (!item || !locationId || !employee || !reason) return;
@@ -124,38 +129,24 @@ export default function AdjustScreen() {
     }
   };
 
-  const handleSubmit = () => {
-    const short = delta < 0;
-    Alert.alert(
-      `Report ${amount(Math.abs(delta))} ${short ? 'short' : 'over'}?`,
-      `The ledger will go from ${amount(onRecord)} to ${amount(countedNum)}.`,
+  const review = () => {
+    if (!check() || !place) return;
+    ask(
+      `Report ${amount(Math.abs(delta))} ${delta < 0 ? 'short' : 'over'}?`,
+      item?.name,
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Report', onPress: doSubmit },
+        { text: 'Yes, report it', onPress: () => void doSubmit() },
+        { text: 'Go back', style: 'cancel' },
       ],
+      <StockChange rows={rows} />,
     );
   };
-
-  const deltaTint = !hasCount
-    ? 'surfaceAlt'
-    : delta < 0
-      ? 'tintRed'
-      : delta > 0
-        ? 'tintAmber'
-        : 'tintGreen';
-  const deltaColor = !hasCount ? 'muted' : delta < 0 ? 'critical' : delta > 0 ? 'warning' : 'success';
-  const deltaLabel = !hasCount
-    ? 'Enter a count'
-    : delta < 0
-      ? 'Short'
-      : delta > 0
-        ? 'Over'
-        : 'Matches';
 
   return (
     <FormScreen
       title="Report discrepancy"
       hint="The count on the shelf doesn't match the ledger. Say what you counted."
+      attempt={attempt}
       dirty={!!item || !!counted || !!note}
       submit={{
         label:
@@ -164,14 +155,14 @@ export default function AdjustScreen() {
             : hasCount && delta === 0
               ? 'Nothing to report'
               : 'Report discrepancy',
-        onPress: handleSubmit,
-        disabled: !isValid,
-        reason: stockFailed ? "The stock on record didn't load." : undefined,
+        onPress: review,
+        // The card says the record didn't load, with a retry.
+        disabled: stockFailed,
         loading: submitting,
       }}
     >
       <FormCard title="What and where">
-        <ItemPicker value={item} onChange={setItem} />
+        <ItemPicker value={item} onChange={setItem} error={shown.item} />
 
         <View style={styles.group}>
           <AppText variant="eyebrow" color="muted">
@@ -188,7 +179,7 @@ export default function AdjustScreen() {
         </View>
 
         {kind === 'house' ? (
-          <HousePicker value={house} onChange={setHouse} />
+          <HousePicker value={house} onChange={setHouse} error={shown.place} />
         ) : (
           <PickerField
             label="Warehouse"
@@ -197,6 +188,7 @@ export default function AdjustScreen() {
             getKey={(w) => w.id}
             getLabel={(w) => w.name}
             onChange={setWarehouse}
+            error={shown.place}
             loading={warehousesLoading}
             onRetry={warehousesFailed && !warehouses ? () => void refetchWarehouses() : undefined}
             emptyLabel="No warehouses."
@@ -237,17 +229,11 @@ export default function AdjustScreen() {
           value={counted}
           onChangeText={setCounted}
           unit={item?.unit}
+          error={shown.counted}
           helper={hasCount && item ? `= ${amount(countedNum)}` : undefined}
         />
 
-        <View style={[styles.delta, { backgroundColor: theme[deltaTint] }]}>
-          <AppText variant="stat" color={deltaColor}>
-            {hasCount ? `${delta > 0 ? '+' : ''}${amount(delta)}` : '—'}
-          </AppText>
-          <AppText variant="eyebrow" color="muted">
-            {deltaLabel}
-          </AppText>
-        </View>
+        {item && place && hasCount && delta !== 0 ? <StockChange rows={rows} /> : null}
       </FormCard>
 
       <FormCard title="Why">
@@ -258,6 +244,7 @@ export default function AdjustScreen() {
           getKey={(r) => r}
           getLabel={(r) => humanise(r)}
           onChange={setReason}
+          error={shown.reason}
           searchable={false}
         />
 
@@ -265,6 +252,7 @@ export default function AdjustScreen() {
           label={noteRequired ? 'Note' : 'Note (optional)'}
           value={note}
           onChangeText={setNote}
+          error={shown.note}
           multiline
         />
       </FormCard>
@@ -282,13 +270,5 @@ const styles = StyleSheet.create({
     minHeight: Size.inputNumber,
     paddingHorizontal: Spacing.lg,
     borderRadius: Radius.control,
-  },
-  delta: {
-    minHeight: 96,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.xs,
-    borderRadius: Radius.card,
-    padding: Spacing.lg,
   },
 });

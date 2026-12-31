@@ -16,6 +16,7 @@ import { AppText } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
 import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { useGetData, type Paginated } from '@/lib/api';
 import { isPastDue } from '@/lib/due-date';
@@ -66,12 +67,14 @@ export default function AssignScreen() {
     ['tasks', 'active'],
   );
 
-  const isValid =
-    !!employee &&
-    !!task &&
-    title.trim() !== '' &&
-    (location === 'house' ? !!house : locationNote.trim() !== '') &&
-    !duePast;
+  const { shown, attempt, check } = useProblems({
+    employee: employee ? undefined : 'Pick who does it.',
+    task: task ? undefined : 'Pick the task.',
+    title: title.trim() ? undefined : 'Write what to do.',
+    where:
+      location === 'house' ? (house ? undefined : 'Pick the house.') : locationNote.trim() ? undefined : 'Write where it is.',
+    due: duePast ? PAST_MESSAGE : undefined,
+  });
 
   // Tells the manager what the worker will actually see. Assigning "Clean
   // waterers" and expecting a form is the misunderstanding this prevents.
@@ -88,7 +91,7 @@ export default function AssignScreen() {
   };
 
   const handleSubmit = async () => {
-    if (!employee || !task || !actor) return;
+    if (!check() || !employee || !task || !actor) return;
     // The form may have been open a while: check the time again at the moment of sending.
     if (isPastDue(dueAt, new Date())) {
       setDuePast(true);
@@ -128,22 +131,23 @@ export default function AssignScreen() {
   return (
     <FormScreen
       title="Assign a task"
+      attempt={attempt}
       dirty={!!task || !!title || !!description || !!locationNote || !!house}
       submit={{
         label: employee ? `Assign to ${shortName(employee.profile.name)}` : 'Assign task',
         onPress: handleSubmit,
-        disabled: !isValid,
         loading: submitting,
       }}
     >
       {/* Always shown, even when we arrive from someone's page: the manager can see who it is for, and change it. */}
       <FormCard>
-        <EmployeePicker value={employee} onChange={setEmployee} label="Assign to" />
+        <EmployeePicker value={employee} onChange={setEmployee} label="Assign to" error={shown.employee} />
 
         <View style={styles.taskBlock}>
           <PickerField
             label="Task"
             value={task}
+            error={shown.task}
             options={tasks?.results ?? []}
             getKey={(t) => t.id}
             getLabel={(t) => t.label}
@@ -173,6 +177,7 @@ export default function AssignScreen() {
         <TextField
           label="Title"
           value={title}
+          error={shown.title}
           onChangeText={(t) => {
             setTitle(t);
             setTitleTouched(true);
@@ -204,11 +209,12 @@ export default function AssignScreen() {
         </View>
 
         {location === 'house' ? (
-          <HousePicker value={house} onChange={setHouse} />
+          <HousePicker value={house} onChange={setHouse} error={shown.where} />
         ) : (
           <TextField
             label="Location"
             value={locationNote}
+            error={shown.where}
             onChangeText={setLocationNote}
             placeholder="Front gate, feed store…"
           />

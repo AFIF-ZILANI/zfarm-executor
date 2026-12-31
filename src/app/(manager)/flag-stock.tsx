@@ -9,6 +9,7 @@ import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import type { Item } from '@/lib/types';
 import { goBack } from '@/lib/nav';
@@ -54,10 +55,10 @@ export default function FlagStockScreen() {
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const isValid = title.trim() !== '';
+  const { shown, attempt, check } = useProblems({ title: title.trim() ? undefined : 'Pick an item above, or write what is low.' });
 
   const handleSubmit = async () => {
-    if (!employee) return;
+    if (!check() || !employee) return;
     setSubmitting(true);
     try {
       const raisedBy = `Raised by ${employee.profile.name}`;
@@ -84,11 +85,11 @@ export default function FlagStockScreen() {
     <FormScreen
       title="Flag low stock"
       hint="Tell the managers an item is running out. They see it in their alerts."
+      attempt={attempt}
       dirty={!!item || !!title || !!description}
       submit={{
         label: VERB[level],
         onPress: handleSubmit,
-        disabled: !isValid,
         loading: submitting,
       }}
     >
@@ -127,6 +128,7 @@ export default function FlagStockScreen() {
         <TextField
           label="Title"
           value={title}
+          error={shown.title}
           onChangeText={(t) => {
             setTitle(t);
             setTitleTouched(true);

@@ -1,6 +1,6 @@
 /** @jsxImportSource nativewind */
 import { Fragment, useState, type ReactNode } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ import { useSession } from '@/lib/session';
 import { useGetAllPages } from '@/lib/api';
 import type { Item } from '@/lib/types';
 import { SUMMARY_KEY, triggerFlush, useOutboxRows, useOutboxSummary } from '@/lib/use-outbox';
+import { ask } from '@/lib/ask';
 
 /** docs/navigation-redesign-design.md Phase 2 — what is waiting to send, what failed and why. */
 export default function SyncCenterScreen() {
@@ -53,14 +54,14 @@ export default function SyncCenterScreen() {
       await retryDeadLetter(row.key);
       await triggerFlush(queryClient);
     } catch (e) {
-      Alert.alert('Not done', e instanceof Error ? e.message : 'Something went wrong. Try again.');
+      ask('Not done', e instanceof Error ? e.message : 'Something went wrong. Try again.');
     } finally {
       setBusyKey(null);
     }
   };
 
   const discard = (row: OutboxRow) => {
-    Alert.alert('Discard this record?', 'It was never saved on the server, and it will not be sent.', [
+    ask('Discard this record?', 'It was never saved on the server, and it will not be sent.', [
       { text: 'Keep it', style: 'cancel' },
       {
         text: 'Discard',
@@ -71,7 +72,7 @@ export default function SyncCenterScreen() {
               await discardDeadLetter(row.key);
               await queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
             } catch (e) {
-              Alert.alert('Not done', e instanceof Error ? e.message : 'Something went wrong. Try again.');
+              ask('Not done', e instanceof Error ? e.message : 'Something went wrong. Try again.');
             }
           })();
         },

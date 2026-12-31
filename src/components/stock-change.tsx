@@ -13,6 +13,29 @@ export type StockChangeRow = {
   change: { text: string; arrives: boolean } | null;
 };
 
+/** One place's line: `delta` is what arrives (+) or leaves (-); null until there is an amount to show. */
+export function changeRow({
+  name,
+  type,
+  now,
+  delta,
+  format,
+}: Pick<StockChangeRow, 'name' | 'type'> & {
+  now: number;
+  delta: number | null;
+  format: (n: number) => string;
+}): StockChangeRow {
+  const after = now + (delta ?? 0);
+  return {
+    name,
+    type,
+    now: format(now),
+    // Taking everything can land a float hair under zero, which would read "-0".
+    after: delta ? format(Math.abs(after) < 1e-6 ? 0 : after) : null,
+    change: delta ? { text: `${delta > 0 ? '+' : '−'} ${format(Math.abs(delta))}`, arrives: delta > 0 } : null,
+  };
+}
+
 /** What a move does to each place, top one gives, bottom one gets: what is there now and what will be. */
 export function StockChange({ rows }: { rows: StockChangeRow[] }) {
   return (
@@ -21,7 +44,7 @@ export function StockChange({ rows }: { rows: StockChangeRow[] }) {
         <View
           key={r.name}
           accessible
-          accessibilityLabel={`${r.name}, now ${r.now}${r.after ? `, after the move ${r.after}` : ''}`}
+          accessibilityLabel={`${r.name}, now ${r.now}${r.after ? `, after this ${r.after}` : ''}`}
           className="flex-row items-center gap-4"
         >
           <RowIcon icon={r.type === 'WAREHOUSE' ? 'package' : 'home'} />

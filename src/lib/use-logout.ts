@@ -1,4 +1,3 @@
-import { Alert } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -6,6 +5,7 @@ import { discardDeadLetter, listDeadLetters, listPending } from '@/lib/outbox';
 import { logoutDecision } from '@/lib/logout-decision';
 import { useSession } from '@/lib/session';
 import { SUMMARY_KEY, useOutboxSummary } from '@/lib/use-outbox';
+import { ask } from '@/lib/ask';
 
 /**
  * Log out. Records still waiting to send block it (they would upload under whoever signs in next).
@@ -22,7 +22,7 @@ export function useLogout() {
     const decision = logoutDecision(pending, failed);
 
     const syncFirst = (n: number) =>
-      Alert.alert(
+      ask(
         'Sync first',
         `${n} record${n === 1 ? '' : 's'} on this phone haven't uploaded yet. Connect to the network and let them sync, then log out.`,
       );
@@ -33,7 +33,7 @@ export function useLogout() {
     }
 
     if (decision === 'confirm-discard') {
-      Alert.alert(
+      ask(
         `${failed} record${failed === 1 ? '' : 's'} couldn't send`,
         "They're only on this phone. Review them, or log out and discard them.",
         [
@@ -54,7 +54,7 @@ export function useLogout() {
                   for (const row of await listDeadLetters()) await discardDeadLetter(row.key);
                   await queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
                 } catch (e) {
-                  Alert.alert('Not done', e instanceof Error ? e.message : 'Something went wrong. Try again.');
+                  ask('Not done', e instanceof Error ? e.message : 'Something went wrong. Try again.');
                   return;
                 }
                 void logout();

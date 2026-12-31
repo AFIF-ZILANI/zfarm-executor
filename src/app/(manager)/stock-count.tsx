@@ -5,11 +5,12 @@ import { useNetworkState } from 'expo-network';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
-import { Note } from '@/components/scan-parts';
+import { Note, OfflineNote } from '@/components/scan-parts';
 import { StockCountActionSheet, type ActionResult } from '@/components/stock-count-action-sheet';
 import { Button } from '@/components/ui/button';
 import { CodeEntry } from '@/components/ui/code-entry';
 import { FormCard } from '@/components/ui/form-card';
+import { useProblems } from '@/lib/use-problems';
 import { FormScreen } from '@/components/ui/form-screen';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
 import { Icon } from '@/components/ui/icon';
@@ -80,6 +81,9 @@ export default function StockCountScreen() {
   ]);
 
   const locationId = kind === 'house' ? house?.id : warehouse?.id;
+  const { shown, attempt, check } = useProblems({
+    place: locationId ? undefined : kind === 'house' ? 'Pick the house.' : 'Pick the warehouse.',
+  });
   const locationType = kind === 'house' ? 'HOUSE' : 'WAREHOUSE';
   const placeName = kind === 'house' ? house?.name : warehouse?.name;
   const query = new URLSearchParams({
@@ -259,16 +263,21 @@ export default function StockCountScreen() {
         title="Count stock"
         leading="back"
         hint="Scan every coded item at one place. Anything the system expects there that you don't scan shows up as missing, and you say what happened to it."
-        submit={{
-          label: 'Start counting',
-          disabled: !locationId || offline,
-          reason: offline ? 'Counting needs a connection.' : 'Pick where you are counting.',
-          onPress: () => {
-            setStarted(true);
-            setScanning(true);
-          },
-        }}
+        attempt={attempt}
+        submit={
+          offline
+            ? undefined
+            : {
+                label: 'Start counting',
+                onPress: () => {
+                  if (!check()) return;
+                  setStarted(true);
+                  setScanning(true);
+                },
+              }
+        }
       >
+        {offline ? <OfflineNote what="Counting" /> : null}
         <FormCard title="Where are you counting?">
           <SegmentedToggle
             options={[
@@ -279,7 +288,7 @@ export default function StockCountScreen() {
             onChange={setKind}
           />
           {kind === 'house' ? (
-            <HousePicker value={house} onChange={setHouse} />
+            <HousePicker value={house} onChange={setHouse} error={shown.place} />
           ) : (
             <PickerField
               label="Warehouse"
@@ -288,6 +297,7 @@ export default function StockCountScreen() {
               getKey={(w) => w.id}
               getLabel={(w) => w.name}
               onChange={setWarehouse}
+              error={shown.place}
               loading={warehousesLoading}
               onRetry={warehousesFailed && !warehouses ? () => void refetchWarehouses() : undefined}
               emptyLabel="No warehouses."

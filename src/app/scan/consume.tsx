@@ -3,6 +3,7 @@ import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 
 import { FormCard } from '@/components/ui/form-card';
+import { useProblems } from '@/lib/use-problems';
 import { FormScreen } from '@/components/ui/form-screen';
 import { Button } from '@/components/ui/button';
 import { AppText } from '@/components/ui/text';
@@ -108,21 +109,24 @@ export default function ConsumeScreen() {
     return () => clearTimeout(t);
   }, [scanning, house, stockQ.isFetching, available, session]);
 
-  const canScan = !!house && !batchLoading && !stockLoading && available > 0;
+  const { shown, attempt, check } = useProblems({ house: house ? undefined : 'Pick the house.' });
+  const canScan = !batchLoading && !stockLoading && available > 0;
 
   return (
     <FormScreen
       title="Use an item"
       leading="back"
+      attempt={attempt}
       submit={
         offline || nothingHere
           ? undefined
           : {
               label: 'Scan codes',
               icon: 'camera',
-              disabled: !canScan,
-              reason: house ? undefined : 'Choose the house first.',
-              onPress: () => setScanning(true),
+              disabled: !!house && !canScan,
+              onPress: () => {
+                if (check()) setScanning(true);
+              },
             }
       }
     >
@@ -150,6 +154,7 @@ export default function ConsumeScreen() {
 
       <FormCard>
         <HousePicker
+          error={shown.house}
           label="Used in"
           value={house}
           onChange={(h) => {

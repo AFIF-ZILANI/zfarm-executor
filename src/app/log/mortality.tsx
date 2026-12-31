@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { FormCard } from '@/components/ui/form-card';
 import { FormScreen } from '@/components/ui/form-screen';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
-import { BatchResolver, useResolvedBatch } from '@/components/ui/batch-resolver';
+import { BatchResolver, houseProblem, useResolvedBatch } from '@/components/ui/batch-resolver';
 import { NumberField } from '@/components/ui/number-field';
 import { TextField } from '@/components/ui/text-field';
 import { PickerField } from '@/components/ui/picker-field';
@@ -14,7 +14,9 @@ import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
 import { useGetData, type Paginated } from '@/lib/api';
 import { openCasesIn, type DiseaseCase } from '@/lib/disease-cases';
+import { ask } from '@/lib/ask';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { goBack } from '@/lib/nav';
 
@@ -58,7 +60,8 @@ export default function MortalityScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
-  const { balance } = useResolvedBatch(house?.id);
+  const flock = useResolvedBatch(house?.id);
+  const { balance } = flock;
   // Open outbreaks in this house; picking one puts these deaths down to it (the case's death count).
   const cases = useGetData<Paginated<DiseaseCase>>(
     balance ? `/disease-cases?batch_id=${balance.batch_id}&status=ACTIVE&limit=100` : '',
@@ -70,7 +73,10 @@ export default function MortalityScreen() {
   // A case picked for another house no longer applies once the house changes.
   const diseaseCaseId = openCases.some((c) => c.id === pickedCase) ? pickedCase : null;
   const countNum = Number(count);
-  const isValid = !!house && !!balance && countNum > 0 && Number.isInteger(countNum);
+  const { shown, attempt, check } = useProblems({
+    house: houseProblem(house, flock),
+    count: countNum > 0 && Number.isInteger(countNum) ? undefined : 'Enter how many birds died.',
+  });
   const overThreshold = balance ? countNum > balance.quantity * WARN_RATIO : false;
 
   // The cheapest possible sanity check, and it catches the decimal-place error
@@ -109,14 +115,14 @@ export default function MortalityScreen() {
   };
 
   const handleSubmit = () => {
-    if (submitting || done) return;
+    if (submitting || done || !check()) return;
     if (overThreshold) {
-      Alert.alert(
+      ask(
         `Record ${countNum} death${countNum === 1 ? '' : 's'} in ${house?.name}?`,
         `That's ${share?.toFixed(1)}% of the ${balance?.quantity.toLocaleString()} live birds in this house.`,
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Record', style: 'destructive', onPress: doSubmit },
+          { text: 'Go back and check', style: 'cancel' },
+          { text: 'Yes, record', style: 'destructive', onPress: doSubmit },
         ],
       );
       return;
@@ -128,6 +134,7 @@ export default function MortalityScreen() {
     <FormScreen
       title="Log mortality"
       hint="Deaths come off the house's live count."
+      attempt={attempt}
       dirty={!!count || !!causeNote || cause !== 'UNKNOWN'}
       submit={{
         label: done
@@ -139,13 +146,11 @@ export default function MortalityScreen() {
               : 'Record deaths',
         icon: done ? 'check' : undefined,
         onPress: handleSubmit,
-        disabled: !isValid,
-        reason: !house ? 'Pick a house first.' : balance && !(countNum > 0) ? 'Enter how many birds died.' : undefined,
         loading: submitting && !done,
       }}
     >
       <FormCard>
-        <HousePicker value={house} onChange={setHouse} />
+        <HousePicker value={house} onChange={setHouse} error={shown.house} />
         <BatchResolver houseId={house?.id} />
       </FormCard>
 
@@ -159,6 +164,7 @@ export default function MortalityScreen() {
           steppers
           hero
           quick={[1, 2, 5, 10]}
+          error={shown.count}
           warn={overThreshold}
           helper={
             share === null

@@ -59,7 +59,7 @@ export function AddStockSheet({ visible, warehouseId, warehouseLocked, onWarehou
     <SheetModal visible={visible} onClose={close}>
       {pricing && item && chosen ? (
         <PriceSheet
-          title={`${item.name} · ${qty} ${chosen.unit.toLowerCase()}`}
+          title={`${item.name}, ${qty} ${chosen.unit.toLowerCase()}`}
           quantity={qty}
           cost={costPerUnit}
           {...(costPerUnit !== null ? { costNote: `per ${chosen.unit.toLowerCase()}, average of what it cost to buy` } : {})}

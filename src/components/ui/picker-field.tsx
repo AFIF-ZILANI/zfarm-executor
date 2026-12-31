@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -13,8 +14,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
+import { useErrorField } from '@/components/ui/field-error';
 import { Icon } from '@/components/ui/icon';
-import { Radius, Size, Spacing, elevation } from '@/constants/theme';
+import { MinTouchTarget, Radius, Size, Spacing, elevation } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -69,6 +71,7 @@ export function PickerField<T>({
 }: PickerFieldProps<T>) {
   const theme = useTheme();
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const wrap = useErrorField(error);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -90,13 +93,16 @@ export function PickerField<T>({
   };
 
   return (
-    <View style={styles.wrap}>
+    <View ref={wrap} style={styles.wrap}>
       <AppText variant="eyebrow" color="muted">
         {label}
       </AppText>
 
       <Pressable
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          Keyboard.dismiss();
+          setOpen(true);
+        }}
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${value ? getLabel(value) : placeholder}`}
@@ -152,7 +158,7 @@ export function PickerField<T>({
             <View style={styles.sheetHeader}>
               <AppText variant="h2">{label}</AppText>
             </View>
-  
+
             {showSearch && (
               <TextInput
                 value={query}
@@ -166,7 +172,7 @@ export function PickerField<T>({
                 ]}
               />
             )}
-  
+
             {loading ? (
               <ActivityIndicator style={styles.loading} color={theme.muted} />
             ) : onRetry && options.length === 0 ? (
@@ -184,6 +190,8 @@ export function PickerField<T>({
               <FlatList
                 data={filtered}
                 keyExtractor={getKey}
+                // After a search, the first tap picks the row instead of only closing the keyboard.
+                keyboardShouldPersistTaps="handled"
                 ItemSeparatorComponent={() => (
                   <View style={[styles.rule, { backgroundColor: theme.line }]} />
                 )}
@@ -202,14 +210,14 @@ export function PickerField<T>({
                         pressed && { backgroundColor: theme.surfaceAlt },
                       ]}
                     >
-                      <View style={styles.flex}>
-                        <AppText variant="bodyStrong">{getLabel(item)}</AppText>
-                        {sub ? (
-                          <AppText variant="caption" color="muted">
-                            {sub}
-                          </AppText>
-                        ) : null}
-                      </View>
+                      <AppText variant="body" color={selected ? 'primary' : 'ink'} numberOfLines={2} style={styles.flex}>
+                        {getLabel(item)}
+                      </AppText>
+                      {sub ? (
+                        <AppText variant="caption" color="muted" numberOfLines={2} style={styles.sub}>
+                          {sub}
+                        </AppText>
+                      ) : null}
                       {selected ? <Icon name="check" size={20} color="primary" /> : null}
                     </Pressable>
                   );
@@ -247,7 +255,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginTop: Spacing.sm,
   },
-  sheetHeader: { padding: Spacing.xl, paddingBottom: Spacing.md },
+  sheetHeader: { paddingHorizontal: Spacing.xl, paddingVertical: Spacing.sm },
   search: {
     minHeight: Size.input,
     borderWidth: 1,
@@ -257,15 +265,17 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
     fontSize: 16,
   },
+  // One line each, the detail at the right: a list to scan, at the smallest height a thumb can still hit.
   row: {
-    minHeight: Size.row,
+    minHeight: MinTouchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
     paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
-  rule: { height: 1, marginLeft: Spacing.xl },
+  sub: { maxWidth: '50%', textAlign: 'right' },
+  rule: { height: 1, marginHorizontal: Spacing.xl },
   loading: { padding: Spacing.xxl },
   empty: { padding: Spacing.xl, gap: Spacing.md },
 });

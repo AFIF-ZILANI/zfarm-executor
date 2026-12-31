@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 
 import { FormCard } from '@/components/ui/form-card';
+import { FieldError } from '@/components/ui/field-error';
 import { FormScreen } from '@/components/ui/form-screen';
 import { BatchPicker } from '@/components/ui/batch-picker';
 import { ItemPicker } from '@/components/ui/item-picker';
@@ -12,6 +13,7 @@ import { AppText } from '@/components/ui/text';
 import { Note } from '@/components/scan-parts';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { useGetData, type Paginated } from '@/lib/api';
 import { dayOfCycle, expectedCycleDays } from '@/lib/farm';
@@ -83,19 +85,19 @@ export default function FeedingProgramScreen() {
 
   const startNum = Number(startDay);
   const endNum = endDay.trim() ? Number(endDay) : null;
-  const isValid =
-    !!batch &&
-    !!feedType &&
-    !!item &&
-    startNum >= 1 &&
-    Number.isInteger(startNum) &&
-    (endDay.trim() === '' || (endNum !== null && endNum >= startNum));
+  const { shown, attempt, check, reset } = useProblems({
+    batch: batch ? undefined : 'Pick the batch.',
+    feed: feedType ? undefined : 'Pick the feed type.',
+    item: item ? undefined : 'Pick the feed.',
+    start: startNum >= 1 && Number.isInteger(startNum) ? undefined : 'Enter the first day.',
+    end: endNum === null || (Number.isInteger(endNum) && endNum >= startNum) ? undefined : "Can't be before the start day.",
+  });
 
   const today = batch ? dayOfCycle(batch.starting_date) : 1;
   const total = batch ? expectedCycleDays(batch) : 35;
 
   const handleSubmit = async () => {
-    if (!batch || !feedType || !item) return;
+    if (!check() || !batch || !feedType || !item) return;
     setSubmitting(true);
     try {
       const queued = await submit({
@@ -112,6 +114,8 @@ export default function FeedingProgramScreen() {
       // once the write is actually queued, so a failure doesn't wipe what the
       // manager just typed.
       if (queued) {
+        // The emptied form is a new phase, not one with mistakes.
+        reset();
         setFeedType(null);
         setItem(null);
         setStartDay('');
@@ -125,16 +129,16 @@ export default function FeedingProgramScreen() {
   return (
     <FormScreen
       title="Feeding program"
+      attempt={attempt}
       dirty={!!feedType || !!item || !!startDay}
       submit={{
         label: 'Add phase',
         onPress: handleSubmit,
-        disabled: !isValid,
         loading: submitting,
       }}
     >
       <FormCard>
-        <BatchPicker value={batch} onChange={setBatch} />
+        <BatchPicker value={batch} onChange={setBatch} error={shown.batch} />
       </FormCard>
 
       {batch && (
@@ -224,14 +228,16 @@ export default function FeedingProgramScreen() {
 
       <FormCard title="Add a phase">
         <PillSelect options={FEED_TYPES} value={feedType} onChange={setFeedType} />
+        <FieldError error={shown.feed} />
 
-        <ItemPicker value={item} onChange={setItem} category="FEED" />
+        <ItemPicker value={item} onChange={setItem} category="FEED" error={shown.item} />
 
         <View style={styles.days}>
           <View style={styles.flex}>
             <NumberField
               label="Start day"
               value={startDay}
+              error={shown.start}
               onChangeText={setStartDay}
               allowDecimal={false}
             />
@@ -240,6 +246,7 @@ export default function FeedingProgramScreen() {
             <NumberField
               label="End day"
               value={endDay}
+              error={shown.end}
               onChangeText={setEndDay}
               allowDecimal={false}
               helper="Blank = open-ended"

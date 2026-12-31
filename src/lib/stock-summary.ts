@@ -182,3 +182,16 @@ export function usableUnits(item: Pick<Item, 'unit' | 'itemUnits'>): { unit: str
     .map((u) => ({ unit: u.unit, name: unitName(u.unit, item), factor: Number(u.factor_to_base) }));
   return [{ unit: item.unit, name: unitName(item.unit), factor: 1 }, ...extra];
 }
+
+/** What to fill in for "all of it": in `unit` when that comes out whole, else in the base unit -- "340 kg", never
+ *  "6.8 bags". */
+export function allOf(
+  onHand: number,
+  item: Pick<Item, 'unit'>,
+  unit: { unit: string; factor: number },
+): { quantity: string; unit: string } {
+  const count = Math.round(onHand / unit.factor);
+  return Math.abs(count * unit.factor - onHand) < 1e-6
+    ? { quantity: String(count), unit: unit.unit }
+    : { quantity: String(onHand), unit: item.unit };
+}

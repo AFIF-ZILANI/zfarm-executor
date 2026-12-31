@@ -1,8 +1,9 @@
-import { Alert, Platform, ToastAndroid } from 'react-native';
+import { Platform, ToastAndroid } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useQueryClient } from '@tanstack/react-query';
 import { enqueue } from '@/lib/outbox';
 import { triggerFlush } from '@/lib/use-outbox';
+import { ask } from '@/lib/ask';
 
 export type QueuedSubmitInput = {
   endpoint: string;
@@ -36,7 +37,7 @@ export function useQueuedSubmit() {
         await enqueue({ endpoint: `/task-assignments/${taskId}/complete`, body: {} });
       }
     } catch (err) {
-      Alert.alert(
+      ask(
         'Not saved',
         `This couldn't be stored on your phone, so it hasn't been recorded. ${
           err instanceof Error ? err.message : ''

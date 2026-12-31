@@ -56,6 +56,8 @@ export function Screen({
     >
       {scroll ? (
         <ScrollView
+          // A tap on a field while the keyboard is up reaches the field, instead of only closing the keyboard.
+          keyboardShouldPersistTaps="handled"
           ref={scrollRef}
           contentContainerStyle={[styles.bodyScroll, { paddingBottom: bottomInset + tabSpace + Spacing.xxl }, style]}
           showsVerticalScrollIndicator={false}

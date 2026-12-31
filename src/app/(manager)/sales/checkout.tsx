@@ -10,6 +10,7 @@ import { Note } from '@/components/scan-parts';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FormCard } from '@/components/ui/form-card';
+import { useProblems } from '@/lib/use-problems';
 import { FormScreen } from '@/components/ui/form-screen';
 import { NumberField } from '@/components/ui/number-field';
 import { ListCard } from '@/components/ui/page';
@@ -58,6 +59,31 @@ export default function CheckoutScreen() {
   const accounts = useGetData<CounterAccount[]>('/counter/accounts', ['counter-accounts']);
   const totals = billTotals(basket);
 
+  const total = totals?.total ?? 0;
+  const nets = basket.lines.reduce((sum, l) => sum + (lineNet(l) ?? 0), 0);
+  const offNum = Number(off) || 0;
+  const billError =
+    kind === 'PERCENT' && offNum > 100
+      ? "A percent can't be over 100."
+      : kind === 'FLAT' && offNum > nets
+        ? 'The discount is more than the bill.'
+        : undefined;
+
+  const paid = paidText.trim() === '' || Number.isNaN(Number(paidText)) ? null : Number(paidText);
+  const ready = readyToSave(basket, paid, customer?.id ?? null);
+  // Price later: the bill isn't known, so money now is the customer's advance and a customer is a must.
+  const later = (totals?.later ?? 0) > 0;
+  const due = paid === null || later ? null : Math.max(0, Math.round((total - paid) * 100) / 100);
+  const customerMissing = !customer && (later || (paid !== null && paid < total));
+  const customerError = later ? 'Choose the customer. This sale is priced later.' : 'Choose the customer. Something is still due.';
+  const { shown, attempt, check } = useProblems({
+    bill: billError,
+    customer: customerMissing ? customerError : undefined,
+    // What readyToSave refuses besides the customer is the amount: nothing entered, or more than the bill.
+    paid: !ready.ok && !customerMissing ? `${ready.reason}.` : paid === null ? 'Enter the amount paid (or tap None).' : undefined,
+    account: paid !== null && paid > 0 && !account ? 'Choose the account the money went into.' : undefined,
+  });
+
   if (!totals) {
     return (
       <FormScreen title="Checkout" submit={{ label: 'Back to the sale', onPress: () => router.replace('/sales/new' as Href) }}>
@@ -74,32 +100,10 @@ export default function CheckoutScreen() {
     const value = Number(nextOff) || 0;
     update((b) => ({ ...b, bill_discount: nextKind === 'NONE' || value <= 0 ? null : { type: nextKind, value } }));
   };
-  const nets = basket.lines.reduce((sum, l) => sum + (lineNet(l) ?? 0), 0);
-  const offNum = Number(off) || 0;
-  const billError =
-    kind === 'PERCENT' && offNum > 100
-      ? "A percent can't be over 100."
-      : kind === 'FLAT' && offNum > nets
-        ? 'The discount is more than the bill.'
-        : undefined;
-
-  const paid = paidText.trim() === '' || Number.isNaN(Number(paidText)) ? null : Number(paidText);
-  const ready = readyToSave(basket, paid, customer?.id ?? null);
-  const reason =
-    billError ??
-    (!ready.ok
-      ? ready.reason
-      : paid !== null && paid > 0 && !account
-        ? 'Choose the account the money went into'
-        : undefined);
-  // Price later: the bill isn't known, so money now is the customer's advance and a customer is a must.
-  const later = totals.later > 0;
-  const due = paid === null || later ? null : Math.max(0, Math.round((totals.total - paid) * 100) / 100);
-  const customerMissing = !customer && (later || (paid !== null && paid < totals.total));
 
   const save = async () => {
     const key = basket.save_key;
-    if (reason || saving || paid === null || !key) return;
+    if (saving || !check() || paid === null || !key) return;
     setSaving(true);
     setFailure(null);
     try {
@@ -135,12 +139,12 @@ export default function CheckoutScreen() {
   return (
     <FormScreen
       title="Checkout"
+      attempt={attempt}
       submit={{
-        label: later ? 'Save sale · price later' : `Save sale · ${formatMoney(totals.total)}`,
+        label: later ? 'Save sale, price later' : `Save sale, ${formatMoney(totals.total)}`,
         onPress: () => void save(),
-        disabled: reason !== undefined || !basket.save_key,
+        disabled: !basket.save_key,
         loading: saving,
-        ...(reason ? { reason } : {}),
       }}
     >
       <FormCard title="Bill" hint={`${basket.lines.length} ${basket.lines.length === 1 ? 'item' : 'items'}`}>
@@ -187,11 +191,11 @@ export default function CheckoutScreen() {
           value={customer}
           onChange={setCustomer}
           {...(customerMissing
-            ? { error: later ? 'Choose the customer. This sale is priced later.' : 'Choose the customer. Something is still due.' }
+            ? { error: customerError }
             : {})}
         />
         <View style={styles.paid}>
-          <NumberField label={later ? 'Advance taken now' : 'Paid now'} value={paidText} onChangeText={setPaidText} />
+          <NumberField label={later ? 'Advance taken now' : 'Paid now'} value={paidText} onChangeText={setPaidText} error={shown.paid} />
           <View style={styles.quick}>
             {later ? null : (
               <View style={styles.flex}>
@@ -224,6 +228,7 @@ export default function CheckoutScreen() {
             getLabel={(a) => a.label}
             getSubLabel={(a) => a.type.replace(/_/g, ' ').toLowerCase()}
             onChange={setAccount}
+            error={shown.account}
             loading={accounts.isLoading}
             {...(accounts.isError ? { onRetry: () => void accounts.refetch() } : {})}
           />

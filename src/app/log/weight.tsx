@@ -8,6 +8,7 @@ import { BatchResolver, useResolvedBatch } from '@/components/ui/batch-resolver'
 import { NumberField } from '@/components/ui/number-field';
 import { TextField } from '@/components/ui/text-field';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
 import { goBack } from '@/lib/nav';
 
@@ -33,10 +34,14 @@ export default function WeightScreen() {
   const { balance } = useResolvedBatch(house?.id);
   const avgNum = Number(averageWeight);
   const sampleNum = Number(sampleSize);
-  const isValid = !!house && avgNum > 0 && sampleNum > 0 && Number.isInteger(sampleNum);
+  const { shown, attempt, check } = useProblems({
+    house: house ? undefined : 'Pick the house.',
+    average: avgNum > 0 ? undefined : 'Enter the average weight.',
+    sample: sampleNum > 0 && Number.isInteger(sampleNum) ? undefined : 'Enter how many birds you weighed.',
+  });
 
   const handleSubmit = async () => {
-    if (!house || !employee) return;
+    if (!check() || !house || !employee) return;
     // Captured at tap time: an offline submit keeps the day it was weighed, not the day it syncs.
     const weighedAt = new Date().toISOString();
 
@@ -65,23 +70,16 @@ export default function WeightScreen() {
     <FormScreen
       title="Log weight"
       hint="One sample per house per day: weigh a handful and enter their average."
+      attempt={attempt}
       dirty={!!averageWeight || !!sampleSize || !!note}
       submit={{
         label: avgNum > 0 ? `Record ${avgNum.toLocaleString()} g average` : 'Record weight',
         onPress: handleSubmit,
-        disabled: !isValid,
-        reason: !house
-          ? 'Pick a house first.'
-          : !(avgNum > 0)
-            ? 'Enter the average weight.'
-            : !isValid
-              ? 'Enter how many birds you weighed.'
-              : undefined,
         loading: submitting,
       }}
     >
       <FormCard>
-        <HousePicker value={house} onChange={setHouse} />
+        <HousePicker value={house} onChange={setHouse} error={shown.house} />
         <BatchResolver houseId={house?.id} />
       </FormCard>
 
@@ -93,6 +91,7 @@ export default function WeightScreen() {
           value={averageWeight}
           onChangeText={setAverageWeight}
           unit="g"
+          error={shown.average}
           autoFocus
         />
         <NumberField
@@ -100,6 +99,7 @@ export default function WeightScreen() {
           value={sampleSize}
           onChangeText={setSampleSize}
           unit="birds"
+          error={shown.sample}
           allowDecimal={false}
           quick={[10, 20, 50, 100]}
         />

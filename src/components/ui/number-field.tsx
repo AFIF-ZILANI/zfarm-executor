@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, TextInput, View, StyleSheet } from 'react-native';
 
 import { AppText } from '@/components/ui/text';
+import { useErrorField } from '@/components/ui/field-error';
 import { Icon } from '@/components/ui/icon';
 import { FontFamily, Radius, Size, Spacing, Type, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -47,6 +48,7 @@ export function NumberField({
   hero,
 }: NumberFieldProps) {
   const theme = useTheme();
+  const wrap = useErrorField(error);
   const [focused, setFocused] = useState(false);
 
   const borderColor = error
@@ -63,7 +65,7 @@ export function NumberField({
   };
 
   return (
-    <View style={styles.wrap}>
+    <View ref={wrap} style={styles.wrap}>
       <AppText variant="eyebrow" color="muted">
         {label}
       </AppText>

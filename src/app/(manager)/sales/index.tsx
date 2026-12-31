@@ -1,6 +1,6 @@
 /** @jsxImportSource nativewind */
 import { Fragment } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 
 import { SoldPacksRow, saleDate } from '@/components/sale-parts';
@@ -18,6 +18,7 @@ import { goBack } from '@/lib/nav';
 import { waitingCount } from '@/lib/sale-scan';
 import { salesTotals } from '@/lib/sales-summary';
 import type { CounterSaleRow, ScanSale } from '@/lib/types';
+import { ask } from '@/lib/ask';
 
 /**
  * Everything about regular sales in one place: start (or carry on with) a sale, the QR sales waiting to be
@@ -34,7 +35,7 @@ export default function SalesScreen() {
   const totals = recent.data ? salesTotals(recent.data) : null;
 
   const confirmDiscard = () =>
-    Alert.alert('Discard this sale?', 'Everything you scanned and priced is thrown away. Nothing has been saved.', [
+    ask('Discard this sale?', 'Everything you scanned and priced is thrown away. Nothing has been saved.', [
       { text: 'Keep it', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: discard },
     ]);

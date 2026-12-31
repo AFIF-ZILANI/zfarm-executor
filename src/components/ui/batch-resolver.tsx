@@ -51,6 +51,14 @@ export function useResolvedBatch(houseId: string | undefined) {
   };
 }
 
+/** Why a form that needs a flock can't be saved for this house yet, for the house field. */
+export function houseProblem(house: unknown, flock: ReturnType<typeof useResolvedBatch>): string | undefined {
+  if (!house) return 'Pick the house.';
+  if (flock.balance) return undefined;
+  if (flock.isLoading) return "Still loading this house's flock. Try again in a moment.";
+  return flock.failed ? "This house's flock didn't load." : 'No batch in this house, so nothing can be logged.';
+}
+
 /**
  * The house picker's companion block — read-only, not a field. It exists so
  * the worker can check they're logging against the right flock before
@@ -116,7 +124,7 @@ export function BatchResolver({ houseId }: { houseId: string | undefined }) {
         <AppText variant="label">{formatBatchCode(batch?.batch_code, balance.batch_id)}</AppText>
         {batch ? (
           <AppText variant="caption" color="muted">
-            {humanise(batch.breed)} · day {dayOfCycle(batch.starting_date)}
+            {humanise(batch.breed)}, day {dayOfCycle(batch.starting_date)}
           </AppText>
         ) : null}
       </View>

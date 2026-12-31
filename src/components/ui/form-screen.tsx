@@ -1,12 +1,11 @@
-import { useState } from 'react';
-import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import type { ComponentProps, ComponentRef, ReactNode } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, StyleSheet, View, type ScrollView } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { SheetModal } from '@/components/price-sheet';
-import { Button } from '@/components/ui/button';
+import { ErrorFields, type FieldView } from '@/components/ui/field-error';
 import { Screen } from '@/components/ui/screen';
 import { Hero } from '@/components/ui/hero';
 import { HeroButton } from '@/components/ui/page';
@@ -14,6 +13,7 @@ import { AppText } from '@/components/ui/text';
 import { WithSubmitBar, type SubmitBarProps } from '@/components/ui/submit-bar';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { ask } from '@/lib/ask';
 import { goBack } from '@/lib/nav';
 
 type FormScreenProps = {
@@ -32,8 +32,12 @@ type FormScreenProps = {
   onLeave?: () => void;
   /** Turns the bar's blur off. See WithSubmitBar. */
   solid?: boolean;
-  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  /** From useProblems: goes up each time Save was refused, which scrolls to the first field with an error. */
+  attempt?: number;
 };
+
+/** Left above the first field with an error: the header's round corners and the name of its card. */
+const ERROR_ROOM = 120;
 
 /** Back or ✕ and the title, on the blue header. */
 export function HeroTitle({
@@ -95,9 +99,27 @@ export function FormHeader(props: ComponentProps<typeof HeroTitle>) {
  * scrolling body, glass Save bar. The tab bar is hidden on these routes,
  * so the submit bar owns the bottom. docs/layout/07-log-mortality.md.
  */
-export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, solid, scrollRef }: FormScreenProps) {
+export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, solid, attempt = 0 }: FormScreenProps) {
   const focused = useIsFocused();
-  const [discarding, setDiscarding] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const body = useRef<FieldView>(null);
+  const wrong = useRef(new Set<FieldView>());
+  const register = useCallback((field: FieldView) => {
+    const fields = wrong.current;
+    fields.add(field);
+    return () => {
+      fields.delete(field);
+    };
+  }, []);
+
+  // Fields register in their own effects, which run before this one: the marks of this very try are all in.
+  useEffect(() => {
+    const content = body.current;
+    if (attempt === 0 || !content || wrong.current.size === 0) return;
+    let top = Infinity;
+    for (const field of wrong.current) field.measureLayout(content, (_x, y) => (top = Math.min(top, y)));
+    if (Number.isFinite(top)) scroll.current?.scrollTo({ y: Math.max(0, top - ERROR_ROOM), animated: true });
+  }, [attempt]);
 
   const close = () => {
     if (onLeave) {
@@ -109,7 +131,10 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
       return;
     }
     Keyboard.dismiss();
-    setDiscarding(true);
+    ask('Discard this entry?', 'What you filled in will be lost. Nothing has been saved.', [
+      { text: 'Discard', style: 'destructive', onPress: goBack },
+      { text: 'Keep editing', style: 'cancel' },
+    ]);
   };
 
   return (
@@ -122,40 +147,18 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
         <FormHeader title={title} leading={leading} onLeave={close} />
 
         <View style={styles.under}>
-          <Screen edges={[]} scrollRef={scrollRef}>
-            <View style={styles.body}>
+          <Screen edges={[]} scrollRef={scroll}>
+            <View ref={body} style={styles.body}>
               {hint ? (
                 <AppText variant="caption" color="muted">
                   {hint}
                 </AppText>
               ) : null}
-              {children}
+              <ErrorFields.Provider value={register}>{children}</ErrorFields.Provider>
             </View>
           </Screen>
         </View>
       </WithSubmitBar>
-
-      <SheetModal visible={discarding} onClose={() => setDiscarding(false)}>
-        <View style={styles.sheet}>
-          <View>
-            <AppText variant="h2">Discard this entry?</AppText>
-            <AppText variant="body" color="muted">
-              What you filled in will be lost. Nothing has been saved.
-            </AppText>
-          </View>
-          <View style={styles.actions}>
-            <Button
-              label="Discard"
-              variant="destructive"
-              onPress={() => {
-                setDiscarding(false);
-                goBack();
-              }}
-            />
-            <Button label="Keep editing" variant="ghost" onPress={() => setDiscarding(false)} block />
-          </View>
-        </View>
-      </SheetModal>
     </KeyboardAvoidingView>
   );
 }
@@ -164,8 +167,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { zIndex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  sheet: { gap: Spacing.xxl },
-  actions: { gap: Spacing.sm },
   under: { flex: 1, marginTop: -Radius.sheet },
   body: { gap: Spacing.md, paddingTop: Radius.sheet + Spacing.lg },
 });

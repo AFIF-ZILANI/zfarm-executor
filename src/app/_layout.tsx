@@ -22,6 +22,7 @@ import { QueryClient, focusManager } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 
+import { AskHost } from '@/components/ui/ask-host';
 import { Colors, FontAssets } from '@/constants/theme';
 import ledger from '@/constants/ledger';
 import { SessionProvider, useSession } from '@/lib/session';
@@ -135,6 +136,7 @@ function RootStack() {
     <>
       <AuthGate />
       <Stack screenOptions={{ headerShown: false }} />
+      <AskHost />
     </>
   );
 }

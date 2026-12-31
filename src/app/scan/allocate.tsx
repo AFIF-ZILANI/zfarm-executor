@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 
 import { FormCard } from '@/components/ui/form-card';
+import { useProblems } from '@/lib/use-problems';
 import { FormScreen } from '@/components/ui/form-screen';
 import { AppText } from '@/components/ui/text';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
@@ -45,7 +46,7 @@ export default function AllocateScreen() {
   const [mode, setMode] = useState<Mode>('manual');
   const [dest, setDest] = useState<Dest>(params.to === 'warehouse' ? 'warehouse' : 'house');
   const toWarehouse = dest === 'warehouse';
-  const ready = toWarehouse || !!house;
+  const { shown, attempt, check } = useProblems({ house: toWarehouse || house ? undefined : 'Pick the house.' });
   const [scanning, setScanning] = useState(false);
 
   const session = useScanSession({
@@ -70,15 +71,16 @@ export default function AllocateScreen() {
     <FormScreen
       title={toWarehouse ? 'Return to warehouse' : 'Move to house'}
       leading="back"
+      attempt={attempt}
       submit={
         offline
           ? undefined
           : {
               label: 'Scan codes',
               icon: 'camera',
-              disabled: !ready,
-              reason: 'Choose the house first.',
-              onPress: () => setScanning(true),
+              onPress: () => {
+                if (check()) setScanning(true);
+              },
             }
       }
     >
@@ -101,6 +103,7 @@ export default function AllocateScreen() {
           </AppText>
         ) : (
           <HousePicker
+            error={shown.house}
             label="Move into"
             value={house}
             onChange={(h) => {

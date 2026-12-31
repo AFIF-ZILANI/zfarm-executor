@@ -53,7 +53,8 @@ const styles = StyleSheet.create({
   wrap: { gap: Spacing.sm },
   // With the form's own gap this makes the 32 between sections.
   titled: { marginTop: Spacing.md },
-  title: { flexShrink: 1 },
+  // All the room there is: sized to its own words, Android drops the last one ("What was used" lost "used").
+  title: { flex: 1 },
   head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: Spacing.sm },
   card: { borderRadius: Radius.card, padding: Spacing.lg, gap: Spacing.lg },
 });

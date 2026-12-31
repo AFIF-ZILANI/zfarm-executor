@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, ToastAndroid, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -7,6 +7,9 @@ import { Button } from '@/components/ui/button';
 import { CodeEntry } from '@/components/ui/code-entry';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FormCard } from '@/components/ui/form-card';
+import { FieldError } from '@/components/ui/field-error';
+import { ask } from '@/lib/ask';
+import { useProblems } from '@/lib/use-problems';
 import { FormScreen } from '@/components/ui/form-screen';
 import { NumberField } from '@/components/ui/number-field';
 import { PillSelect } from '@/components/ui/pill-select';
@@ -95,6 +98,8 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
   const [scanning, setScanning] = useState(false);
   const [rows, setRows] = useState<ScanRow[]>([]);
   const [reason, setReason] = useState('');
+  // Removing needs only the reason, so it doesn't go through the Save checks.
+  const [reasonMissing, setReasonMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,7 +126,11 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
   // Same time of day, that many days back: lands on the picked farm day without guessing its start hour.
   if (daysBack !== 'keep') body.date = new Date(now - Number(daysBack) * DAY_MS).toISOString();
   const changed = Object.keys(body).length > 0;
-  const canSave = changed && reason.trim().length > 0 && !closed && (!amountEditable || quantityNum > 0);
+  const { shown, attempt, check } = useProblems({
+    quantity: amountEditable && !(quantityNum > 0) ? 'Enter how much was really used.' : undefined,
+    change: changed ? undefined : 'Nothing is different yet. Change what was wrong, or remove this usage.',
+    reason: reason.trim() ? undefined : 'Write why.',
+  });
 
   /** A code for the right bottle, scanned or typed: checked here so a wrong one says why straight away. */
   const pickBottle = (u: StockUnit): string | null => {
@@ -162,7 +171,7 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
       // A fix moves stock, batch cost, bottle status and the vaccine schedule: refetch everything shown.
       queryClient.removeQueries({ queryKey: ['consumptions', c.id] });
       await queryClient.invalidateQueries();
-      Alert.alert(done);
+      if (Platform.OS === 'android') ToastAndroid.show(done, ToastAndroid.SHORT);
       goBack();
     } catch (e) {
       showError(e instanceof ApiError && e.status === 0 ? "You're offline. Fixing needs a connection." : (e as Error).message);
@@ -171,8 +180,10 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
     }
   };
 
-  const save = () =>
+  const save = () => {
+    if (!check()) return;
     void finish(`/consumptions/${c.id}`, { method: 'PATCH', body: JSON.stringify({ ...body, reason: reason.trim() }) }, 'Usage fixed');
+  };
 
   const links = [
     ...c.medications.map((m) => `the treatment (${m.medicine_name})`),
@@ -180,10 +191,10 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
   ];
   const remove = () => {
     if (!reason.trim()) {
-      showError('Write why first, then remove.');
+      setReasonMissing(true);
       return;
     }
-    Alert.alert(
+    ask(
       'Remove this usage?',
       `Stock goes back to the house${coded ? ' and the bottle' : ''}.${links.length ? ` ${links.join(', ')} will be removed too.` : ''}`,
       [
@@ -202,11 +213,12 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
     <FormScreen
       title="Fix usage"
       hint="Enter what really happened. Stock and the batch's cost follow."
+      attempt={attempt}
       dirty={changed || !!reason}
       submit={{
         label: 'Save fix',
         onPress: save,
-        disabled: !canSave || busy,
+        disabled: closed,
         loading: busy,
         secondary: closed ? undefined : { label: 'Remove this usage', onPress: remove },
       }}
@@ -241,14 +253,14 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
                 <PillSelect
                   options={units.map((u) => ({
                     value: u.unit,
-                    label: u.factor === 1 ? u.name : `${u.name} · ${formatBalance(u.factor)} ${humanise(item.unit).toLowerCase()}`,
+                    label: u.factor === 1 ? u.name : `${u.name} (${formatBalance(u.factor)} ${humanise(item.unit).toLowerCase()})`,
                   }))}
                   value={unitCode}
                   onChange={setUnitCode}
                 />
               </View>
             ) : null}
-            <NumberField label="Quantity" value={quantity} onChangeText={setQuantity} unit={unitName(unitCode, item)} warn={!(quantityNum > 0)} />
+            <NumberField label="Quantity" value={quantity} onChangeText={setQuantity} unit={unitName(unitCode, item)} error={shown.quantity} />
           </>
         ) : usedUp ? (
           <AppText variant="caption" color="muted">
@@ -289,7 +301,8 @@ function FixForm({ c }: { c: ConsumptionDetail }) {
           <PillSelect options={dayOptions} value={daysBack} onChange={setDaysBack} />
         </View>
 
-        <TextField label="Why (required)" value={reason} onChangeText={setReason} placeholder="e.g. typed 2 kg, it was 2 bags" />
+        <TextField label="Why" value={reason} error={shown.reason ?? (reasonMissing && !reason.trim() ? 'Write why first, then remove.' : undefined)} onChangeText={setReason} placeholder="e.g. typed 2 kg, it was 2 bags" />
+        <FieldError error={shown.change} />
         {visibleError ? (
           <AppText variant="caption" color="critical">
             {visibleError}

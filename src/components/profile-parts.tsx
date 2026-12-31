@@ -1,14 +1,15 @@
-import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/text';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayValue } from '@/lib/profile-format';
+import { ask } from '@/lib/ask';
 
 /** Opens the dialer or mail app; a phone with neither says so instead of doing nothing. */
 export function openLink(url: string): void {
-  Linking.openURL(url).catch(() => Alert.alert("Couldn't open that", 'This phone has no app for it.'));
+  Linking.openURL(url).catch(() => ask("Couldn't open that", 'This phone has no app for it.'));
 }
 
 type InfoRowProps = {

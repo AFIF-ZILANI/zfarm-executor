@@ -1,6 +1,6 @@
 /** @jsxImportSource nativewind */
 import { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 
@@ -23,6 +23,7 @@ import { dueLabel } from '@/lib/tasks-view';
 import { formatTime } from '@/lib/format';
 import type { TaskAssignment } from '@/lib/types';
 import { goBack } from '@/lib/nav';
+import { ask } from '@/lib/ask';
 
 /**
  * docs/layout/06-task-detail.md. This is where the unknown-TaskType fallback
@@ -107,7 +108,7 @@ export default function TaskDetailScreen() {
   };
 
   const confirmCancel = () => {
-    Alert.alert('Cancel this task?', `"${task.title}" will be closed without being done.`, [
+    ask('Cancel this task?', `"${task.title}" will be closed without being done.`, [
       { text: 'Keep it', style: 'cancel' },
       {
         text: 'Cancel task',

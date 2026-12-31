@@ -4,10 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { SheetModal } from '@/components/price-sheet';
 import { Button } from '@/components/ui/button';
+import { useErrorField } from '@/components/ui/field-error';
 import { Icon } from '@/components/ui/icon';
 import { TextField } from '@/components/ui/text-field';
 import { AppText } from '@/components/ui/text';
-import { Radius, Size, Spacing } from '@/constants/theme';
+import { MinTouchTarget, Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetData } from '@/lib/api';
 import { formatMoney, parseMoney } from '@/lib/format';
@@ -25,6 +26,7 @@ const owes = (c: CounterCustomer) => (parseMoney(c.owed) > 0 ? ` · owes ${forma
 export function CustomerPicker({ value, onChange, error }: Props) {
   const theme = useTheme();
   const queryClient = useQueryClient();
+  const wrap = useErrorField(error);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState('');
@@ -75,7 +77,7 @@ export function CustomerPicker({ value, onChange, error }: Props) {
   };
 
   return (
-    <View style={styles.wrap}>
+    <View ref={wrap} style={styles.wrap}>
       <AppText variant="eyebrow" color="muted">
         Customer
       </AppText>
@@ -185,7 +187,7 @@ export function CustomerPicker({ value, onChange, error }: Props) {
                       pressed && { backgroundColor: theme.surfaceAlt },
                     ]}
                   >
-                    <AppText variant="bodyStrong" numberOfLines={1}>
+                    <AppText variant="body" numberOfLines={1} style={styles.flex}>
                       {c.name}
                     </AppText>
                     <AppText variant="caption" color="muted" numberOfLines={1}>
@@ -217,5 +219,5 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   sheet: { gap: Spacing.md },
-  row: { paddingVertical: Spacing.md },
+  row: { minHeight: MinTouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.sm },
 });

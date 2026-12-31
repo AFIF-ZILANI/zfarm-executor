@@ -102,26 +102,28 @@ export default function NewSaleScreen() {
   const headLine = headKey ? basket.lines.find((l) => lineKey(l) === headKey) : undefined;
   const editLine = editKey ? basket.lines.find((l) => lineKey(l) === editKey) : undefined;
   const totals = billTotals(basket);
-  const unpriced = basket.lines.filter((l) => !lineSettled(l)).length;
+  const unpriced = basket.lines.filter((l) => !lineSettled(l));
 
   return (
     <FormScreen
       title="New sale"
-      submit={{
-        label: !totals
-          ? 'Next'
-          : totals.later > 0
-            ? `Next · ${totals.later} to price later`
-            : `Next · ${formatMoney(totals.total)}`,
-        onPress: () => router.push('/sales/checkout' as Href),
-        disabled: basket.lines.length === 0 || unpriced > 0,
-        reason:
-          basket.lines.length === 0
-            ? 'Scan or add something to sell'
-            : unpriced > 0
-              ? `Set a price for ${unpriced} ${unpriced === 1 ? 'item' : 'items'}, or choose Price later`
-              : undefined,
-      }}
+      submit={
+        // An empty sale says what to do in its own card; a line without a price is opened to be priced.
+        basket.lines.length === 0
+          ? undefined
+          : unpriced.length > 0
+            ? {
+                label: `Set ${unpriced.length} ${unpriced.length === 1 ? 'price' : 'prices'}`,
+                onPress: () => setEditKey(lineKey(unpriced[0]!)),
+              }
+            : {
+                label:
+                  totals && totals.later > 0
+                    ? `Next, ${totals.later} to price later`
+                    : `Next, ${formatMoney(totals?.total ?? 0)}`,
+                onPress: () => router.push('/sales/checkout' as Href),
+              }
+      }
     >
       <View style={styles.actions}>
         <View style={styles.flex}>

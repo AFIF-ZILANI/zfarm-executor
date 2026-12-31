@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Alert, Pressable, View, StyleSheet } from 'react-native';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { useNetworkState } from 'expo-network';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePreventRemove } from 'expo-router';
@@ -14,6 +14,8 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { CodeRow, Note, OfflineNote, ScanModeField, ScanResults } from '@/components/scan-parts';
 import { FormCard } from '@/components/ui/form-card';
+import { ask } from '@/lib/ask';
+import { useProblems } from '@/lib/use-problems';
 import { FormScreen, HeroTitle } from '@/components/ui/form-screen';
 import { Glass } from '@/components/ui/glass';
 import { NumberField } from '@/components/ui/number-field';
@@ -100,6 +102,7 @@ export default function LinkItemsScreen() {
   // every one of those bottles has a code.
   const settled = lot?.unit_count != null;
   const canLink = !full && cap !== null;
+  const { shown, attempt, check } = useProblems({ size: cap === null ? 'Enter how much one bottle holds.' : undefined });
   const [completing, setCompleting] = useState(false);
 
   const trimmed = query.trim();
@@ -143,11 +146,11 @@ export default function LinkItemsScreen() {
 
   const markComplete = () => {
     if (!lot || cap === null) return;
-    Alert.alert(
+    ask(
       'Mark lot complete?',
       `Locks ${lot.item.name} at ${cap} units. You won't be able to link more codes or change the split.`,
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: 'Go back', style: 'cancel' },
         {
           text: 'Mark complete',
           onPress: async () => {
@@ -160,7 +163,7 @@ export default function LinkItemsScreen() {
             } catch (e) {
               // 409 = someone (or a double tap) already locked it; the refresh below shows that.
               if (!(e instanceof ApiError && e.status === 409)) {
-                Alert.alert('Couldn’t mark complete', e instanceof Error ? e.message : 'Try again.');
+                ask('Couldn’t mark complete', e instanceof Error ? e.message : 'Try again.');
                 setCompleting(false);
                 return;
               }
@@ -299,6 +302,7 @@ export default function LinkItemsScreen() {
     <FormScreen
       title="Link items"
       leading="back"
+      attempt={attempt}
       submit={
         offline || (full && settled)
           ? undefined
@@ -307,9 +311,8 @@ export default function LinkItemsScreen() {
             : {
                 label: 'Scan codes',
                 icon: 'camera',
-                disabled: !canLink,
-                reason: 'Set the bottle size first.',
                 onPress: () => {
+                  if (!check()) return;
                   // Another phone may have linked some since this lot was loaded.
                   void queryClient.invalidateQueries({ queryKey: ['purchase-items'] });
                   setScanning(true);
@@ -358,7 +361,7 @@ export default function LinkItemsScreen() {
             error={
               size.trim() && cap === null
                 ? `${size} ${unitName} doesn't divide ${Number(lot.base_quantity)} ${unitName} evenly.`
-                : undefined
+                : shown.size
             }
             helper={
               linkedTotal > 0

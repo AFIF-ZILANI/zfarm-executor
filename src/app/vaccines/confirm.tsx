@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 import { useQueryClient } from '@tanstack/react-query';
@@ -22,6 +22,7 @@ import { goBack } from '@/lib/nav';
 import { isStockCode, scanErrorMessage, type ScanResult } from '@/lib/scan';
 import type { StockUnit } from '@/lib/types';
 import { METHOD_LABEL, bottleProblem, type VaccineScheduleRow } from '@/lib/vaccine-schedule';
+import { ask } from '@/lib/ask';
 
 const LABELS: ScanLabels = {
   done: 'added',
@@ -106,7 +107,7 @@ export default function ConfirmVaccineScreen() {
       void queryClient.invalidateQueries({ queryKey: ['items'] });
       goBack();
     } catch (err) {
-      Alert.alert("Couldn't confirm", err instanceof Error ? err.message : 'Something went wrong.');
+      ask("Couldn't confirm", err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       setSubmitting(false);
     }
@@ -120,14 +121,14 @@ export default function ConfirmVaccineScreen() {
   const count = `${bottles.length} bottle${bottles.length === 1 ? '' : 's'}`;
 
   const review = () =>
-    Alert.alert(
+    ask(
       `Confirm ${purposeLabel ?? 'this vaccine'} in ${houseName ?? 'this house'}?`,
       `${byProduct.map((p) => `${p.name} × ${p.codes.length}`).join('\n')}\n\n${
         bottles.length === 1 ? 'The bottle is' : `All ${bottles.length} bottles are`
       } recorded as used up.`,
       [
-        { text: 'Back', style: 'cancel' },
-        { text: 'Confirm', onPress: () => void submit() },
+        { text: 'Go back', style: 'cancel' },
+        { text: 'Yes, confirm', onPress: () => void submit() },
       ],
     );
 
@@ -137,7 +138,7 @@ export default function ConfirmVaccineScreen() {
       hint={row ? [row.purposeRef.label, houseName, `Day ${row.day}`, row.method ? METHOD_LABEL[row.method] : null].filter(Boolean).join(', ') : undefined}
       dirty={bottles.length > 0}
       submit={{
-        label: bottles.length ? `Confirm · ${count} used` : 'Scan a bottle first',
+        label: bottles.length ? `Confirm, ${count} used` : 'Scan a bottle first',
         onPress: review,
         disabled: !row || bottles.length === 0 || offline,
         loading: submitting,
