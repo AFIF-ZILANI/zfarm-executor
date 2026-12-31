@@ -27,7 +27,7 @@ const light = {
   warningFill: '#F6E8C8',
   error: '#B3261E',
   errorFill: '#F7DEDB',
-  // Behind the field rows: the header band.
+  // The header band, and the night sky behind its farm drawing.
   hero: '#132D4F',
   onHero: '#FFFFFF',
 };
