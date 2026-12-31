@@ -1,19 +1,16 @@
 import { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 
 import { FormCard } from '@/components/ui/form-card';
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Button } from '@/components/ui/button';
+import { useProblems } from '@/lib/use-problems';
+import { FormScreen } from '@/components/ui/form-screen';
 import { AppText } from '@/components/ui/text';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
 import { ItemPicker } from '@/components/ui/item-picker';
 import { QrScanner, type ScanLabels } from '@/components/ui/qr-scanner';
 import { OfflineNote, ScanModeField, ScanResults } from '@/components/scan-parts';
-import { Spacing } from '@/constants/theme';
 import { apiFetch } from '@/lib/api';
 import type { Mode } from '@/lib/scan-actions';
 import { useScanSession } from '@/lib/use-scan-session';
@@ -49,7 +46,7 @@ export default function AllocateScreen() {
   const [mode, setMode] = useState<Mode>('manual');
   const [dest, setDest] = useState<Dest>(params.to === 'warehouse' ? 'warehouse' : 'house');
   const toWarehouse = dest === 'warehouse';
-  const ready = toWarehouse || !!house;
+  const { shown, attempt, check } = useProblems({ house: toWarehouse || house ? undefined : 'Pick the house.' });
   const [scanning, setScanning] = useState(false);
 
   const session = useScanSession({
@@ -71,69 +68,70 @@ export default function AllocateScreen() {
   });
 
   return (
-    <Screen>
-      <Header title={toWarehouse ? 'Return to warehouse' : 'Move to house'} leading="back" />
-
-      <View style={styles.form}>
-        <FormCard>
-          <SegmentedToggle
-            height={48}
-            options={[
-              { value: 'house', label: 'To a house' },
-              { value: 'warehouse', label: 'To warehouse' },
-            ]}
-            value={dest}
-            onChange={(d) => {
-              setDest(d);
+    <FormScreen
+      title={toWarehouse ? 'Return to warehouse' : 'Move to house'}
+      leading="back"
+      attempt={attempt}
+      submit={
+        offline
+          ? undefined
+          : {
+              label: 'Scan codes',
+              icon: 'camera',
+              onPress: () => {
+                if (check()) setScanning(true);
+              },
+            }
+      }
+    >
+      <FormCard>
+        <SegmentedToggle
+          height={48}
+          options={[
+            { value: 'house', label: 'To a house' },
+            { value: 'warehouse', label: 'To warehouse' },
+          ]}
+          value={dest}
+          onChange={(d) => {
+            setDest(d);
+            session.reset();
+          }}
+        />
+        {toWarehouse ? (
+          <AppText variant="caption" color="muted">
+            Units from any house go back to the warehouse they were bought into. Opened bottles go back with what is left in them.
+          </AppText>
+        ) : (
+          <HousePicker
+            error={shown.house}
+            label="Move into"
+            value={house}
+            onChange={(h) => {
+              setHouse(h);
               session.reset();
             }}
           />
-          {toWarehouse ? (
-            <AppText variant="caption" color="muted">
-              Units from any house go back to the warehouse they were bought into. Opened bottles go back with what is left in them.
-            </AppText>
-          ) : (
-            <HousePicker
-              label="Move into"
-              value={house}
-              onChange={(h) => {
-                setHouse(h);
-                session.reset();
-              }}
-            />
-          )}
-        </FormCard>
+        )}
+      </FormCard>
 
-        <FormCard title="Which units" hint="Optional">
-          <ItemPicker
-            unitTracked
-            value={item}
-            placeholder="Any item"
-            onChange={(i) => {
-              setItem(i);
-              session.reset();
-            }}
-            onClear={() => {
-              setItem(null);
-              session.reset();
-            }}
-          />
-          <ScanModeField value={mode} onChange={setMode} />
-        </FormCard>
-      </View>
+      <FormCard title="Which units" hint="Optional">
+        <ItemPicker
+          unitTracked
+          value={item}
+          placeholder="Any item"
+          onChange={(i) => {
+            setItem(i);
+            session.reset();
+          }}
+          onClear={() => {
+            setItem(null);
+            session.reset();
+          }}
+        />
+        <ScanModeField value={mode} onChange={setMode} />
+      </FormCard>
 
-      {offline ? (
-        <OfflineNote what={toWarehouse ? 'Returning' : 'Moving'} />
-      ) : (
-        <View style={styles.actions}>
-          <Button label="Scan codes" icon="camera" disabled={!ready} onPress={() => setScanning(true)} />
-          {!ready ? (
-            <AppText variant="caption" color="muted" style={styles.hint}>
-              Choose the house first, then scan the units going into it.
-            </AppText>
-          ) : null}
-        </View>
-      )}
+      {offline ? <OfflineNote what={toWarehouse ? 'Returning' : 'Moving'} /> : null}
 
       <ScanResults rows={session.rows} done={toWarehouse ? 'returned' : 'moved'} />
 
@@ -153,12 +151,6 @@ export default function AllocateScreen() {
         pending={session.pending}
         parallel={session.parallel}
       />
-    </Screen>
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { gap: Spacing.lg, marginTop: Spacing.xs },
-  actions: { marginTop: Spacing.lg, gap: Spacing.sm },
-  hint: { textAlign: 'center' },
-});

@@ -3,9 +3,9 @@ import { Platform, StyleSheet, ToastAndroid, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { AuthNotice, AuthShell } from '@/components/auth-shell';
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
 import { Button } from '@/components/ui/button';
+import { FormCard } from '@/components/ui/form-card';
+import { FormScreen } from '@/components/ui/form-screen';
 import { TextField, type TextFieldRef } from '@/components/ui/text-field';
 import { AppText } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
@@ -55,7 +55,7 @@ export default function ChangePasswordScreen() {
   };
 
   const form = (
-    <View style={styles.form}>
+    <>
       {error ? (
         <AuthNotice tone="critical" icon="alert-circle">
           {error}
@@ -103,15 +103,7 @@ export default function ChangePasswordScreen() {
         <Rule met={longEnough} failed={tried && !longEnough} text={`At least ${MIN_LENGTH} characters`} />
         <Rule met={matches} failed={tried && !matches} text="Both new passwords match" />
       </View>
-
-      <View style={styles.action}>
-        <Button
-          label={busy ? 'Saving…' : mustChangePassword ? 'Save and continue' : 'Save password'}
-          onPress={() => void submit()}
-          loading={busy}
-        />
-      </View>
-    </View>
+    </>
   );
 
   if (mustChangePassword) {
@@ -122,18 +114,21 @@ export default function ChangePasswordScreen() {
         footer={<Button label="Log out" variant="ghost" block onPress={() => void logout()} />}
       >
         {form}
+        <Button label={busy ? 'Saving…' : 'Save and continue'} onPress={() => void submit()} loading={busy} />
       </AuthShell>
     );
   }
 
   return (
-    <Screen>
-      <Header title="Change password" leading="back" />
-      <AppText variant="body" color="muted" style={styles.intro}>
-        You stay signed in on this phone. Use the new password next time you sign in.
-      </AppText>
-      {form}
-    </Screen>
+    <FormScreen
+      title="Change password"
+      leading="back"
+      hint="You stay signed in on this phone. Use the new password next time you sign in."
+      dirty={!!(current || next || confirm)}
+      submit={{ label: busy ? 'Saving…' : 'Save password', onPress: () => void submit(), loading: busy }}
+    >
+      <FormCard>{form}</FormCard>
+    </FormScreen>
   );
 }
 
@@ -153,9 +148,6 @@ function Rule({ met, failed, text }: { met: boolean; failed: boolean; text: stri
 }
 
 const styles = StyleSheet.create({
-  form: { gap: Spacing.lg },
-  intro: { marginBottom: Spacing.xl },
   rules: { gap: Spacing.sm },
   rule: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  action: { marginTop: Spacing.sm },
 });

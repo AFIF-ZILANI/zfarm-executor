@@ -4,6 +4,7 @@ import { humanise } from '@/lib/profile-format';
 import type { Item } from '@/lib/types';
 
 type ItemPickerProps = {
+  label?: string;
   value: Item | null;
   onChange: (item: Item) => void;
   /** Filters to Item.is_unit_tracked -- see server/src/services/stock-unit.service.ts's
@@ -26,6 +27,7 @@ type ItemPickerProps = {
 };
 
 export function ItemPicker({
+  label = 'Item',
   value,
   onChange,
   unitTracked,
@@ -51,7 +53,7 @@ export function ItemPicker({
 
   return (
     <PickerField
-      label="Item"
+      label={label}
       value={value}
       options={filter ? (data?.results ?? []).filter(filter) : (data?.results ?? [])}
       getKey={(i) => i.id}

@@ -1,20 +1,22 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 
 import { AddStockSheet } from '@/components/add-stock-sheet';
 import { PriceSheet, SheetModal } from '@/components/price-sheet';
-import { ScanModeField } from '@/components/scan-parts';
+import { discountText } from '@/components/sale-parts';
+import { OfflineNote, ScanModeField } from '@/components/scan-parts';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { FormCard } from '@/components/ui/form-card';
 import { FormScreen } from '@/components/ui/form-screen';
 import { Icon } from '@/components/ui/icon';
-import { QrScanner } from '@/components/ui/qr-scanner';
-import { StatusPill } from '@/components/ui/status-pill';
+import { Divider, ListCard, SectionHead } from '@/components/ui/page';
+import { QrScanner, type ScanLabels } from '@/components/ui/qr-scanner';
 import { AppText } from '@/components/ui/text';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch } from '@/lib/api';
 import {
   addBottle,
@@ -43,8 +45,15 @@ const quantityText = (l: Line) =>
     ? `${l.unit_ids.length} ${l.unit_ids.length === 1 ? 'bottle' : 'bottles'}`
     : `${l.quantity} ${l.unit.toLowerCase()}`;
 
-const discountText = (l: Line) =>
-  l.discount ? (l.discount.type === 'FLAT' ? `${formatMoney(l.discount.value)} off` : `${l.discount.value}% off`) : null;
+const LABELS: ScanLabels = {
+  done: 'added',
+  flashOk: 'Added',
+  offlineTitle: 'Selling needs a connection.',
+  offlineBody: 'Each pack is checked against the server as you scan.',
+  hint: 'Point the camera at a bottle. The camera stays open, so scan one after another.',
+  // Never shown: a sale has no set number of bottles.
+  full: 'All added',
+};
 
 /**
  * The basket: scan QR bottles (a price pop-up opens for the first bottle of each item), add bought stock by hand,
@@ -93,103 +102,78 @@ export default function NewSaleScreen() {
   const headLine = headKey ? basket.lines.find((l) => lineKey(l) === headKey) : undefined;
   const editLine = editKey ? basket.lines.find((l) => lineKey(l) === editKey) : undefined;
   const totals = billTotals(basket);
-  const unpriced = basket.lines.filter((l) => !lineSettled(l)).length;
+  const unpriced = basket.lines.filter((l) => !lineSettled(l));
 
   return (
     <FormScreen
       title="New sale"
-      submit={{
-        label: !totals
-          ? 'Next'
-          : totals.later > 0
-            ? `Next · ${totals.later} to price later`
-            : `Next · ${formatMoney(totals.total)}`,
-        onPress: () => router.push('/sales/checkout' as Href),
-        disabled: basket.lines.length === 0 || unpriced > 0,
-        reason:
-          basket.lines.length === 0
-            ? 'Scan or add something to sell'
-            : unpriced > 0
-              ? `Set a price for ${unpriced} ${unpriced === 1 ? 'item' : 'items'}, or choose Price later`
-              : undefined,
-      }}
+      submit={
+        // An empty sale says what to do in its own card; a line without a price is opened to be priced.
+        basket.lines.length === 0
+          ? undefined
+          : unpriced.length > 0
+            ? {
+                label: `Set ${unpriced.length} ${unpriced.length === 1 ? 'price' : 'prices'}`,
+                onPress: () => setEditKey(lineKey(unpriced[0]!)),
+              }
+            : {
+                label:
+                  totals && totals.later > 0
+                    ? `Next, ${totals.later} to price later`
+                    : `Next, ${formatMoney(totals?.total ?? 0)}`,
+                onPress: () => router.push('/sales/checkout' as Href),
+              }
+      }
     >
       <View style={styles.actions}>
-        <ScanModeField value={mode} onChange={setMode} />
-        <Button
-          label="Scan bottles"
-          icon="camera"
-          onPress={() => setScanning(true)}
-          disabled={offline}
-        />
-        {offline ? (
-          <AppText variant="caption" color="critical">
-            Scanning needs a connection. Each bottle is checked against the server.
-          </AppText>
-        ) : null}
-        <Button variant="secondary" label="Add stock item" icon="plus" onPress={() => setAddingStock(true)} disabled={offline} />
+        <View style={styles.flex}>
+          <Button label="Scan" icon="camera" onPress={() => setScanning(true)} disabled={offline} />
+        </View>
+        <View style={styles.flex}>
+          <Button
+            variant="secondary"
+            label="Add stock"
+            icon="plus"
+            onPress={() => setAddingStock(true)}
+            disabled={offline}
+            block
+            tall
+          />
+        </View>
       </View>
+      {offline ? <OfflineNote what="Selling" /> : null}
 
       {basket.lines.length === 0 ? (
-        <EmptyState
-          icon="shopping-bag"
-          tint="primarySoft"
-          title="Nothing in this sale yet."
-          body="Scan the bottles the customer took, or add feed and other stock by hand."
-        />
+        <ListCard>
+          <EmptyState
+            compact
+            icon="shopping-bag"
+            tint="surfaceAlt"
+            title="Nothing in this sale yet."
+            body="Scan the bottles the customer took, or add feed and other stock by hand."
+          />
+        </ListCard>
       ) : (
-        <View style={styles.list}>
-          {basket.lines.map((l) => {
-            const key = lineKey(l);
-            const net = lineNet(l);
-            const cost = avgCost(l);
-            return (
-              <Card key={key}>
-                <View style={styles.head}>
-                  <View style={styles.flex}>
-                    <AppText variant="bodyStrong" numberOfLines={2}>
-                      {l.item_name}
-                    </AppText>
-                    <AppText variant="caption" color="muted">
-                      {quantityText(l)}
-                      {cost !== null ? ` · cost ${formatMoney(cost)} each` : ' · cost unknown'}
-                    </AppText>
-                  </View>
-                  <Pressable
-                    onPress={() => update((b) => removeLine(b, key))}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${l.item_name}`}
-                    hitSlop={12}
-                  >
-                    <Icon name="x" size={20} color="muted" />
-                  </Pressable>
-                </View>
-                <Pressable
-                  onPress={() => setEditKey(key)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Edit price of ${l.item_name}`}
-                  style={styles.priceRow}
-                >
-                  {l.unit_price === null ? (
-                    <AppText variant="bodyStrong" color="warning" style={styles.flex}>
-                      {l.price_later ? 'Price later' : 'Set price'}
-                    </AppText>
-                  ) : (
-                    <View style={styles.flex}>
-                      <AppText variant="bodyStrong">
-                        {formatMoney(l.unit_price)} each{discountText(l) ? ` · ${discountText(l)}` : ''}
-                      </AppText>
-                    </View>
-                  )}
-                  {net !== null ? <AppText variant="h2">{formatMoney(net)}</AppText> : null}
-                  <Icon name="edit-2" size={16} color="muted" />
-                </Pressable>
-                {belowCost(l) ? <StatusPill status="LOW" label="At or below cost" /> : null}
-              </Card>
-            );
-          })}
+        <View style={styles.basket}>
+          <SectionHead title="In this sale" note={String(basket.lines.length)} />
+          <ListCard>
+            {basket.lines.map((l, i) => (
+              <Fragment key={lineKey(l)}>
+                {i > 0 ? <Divider /> : null}
+                <BasketRow
+                  line={l}
+                  onEdit={() => setEditKey(lineKey(l))}
+                  onRemove={() => update((b) => removeLine(b, lineKey(l)))}
+                />
+              </Fragment>
+            ))}
+          </ListCard>
         </View>
       )}
+
+      <FormCard>
+        <ScanModeField value={mode} onChange={setMode} />
+      </FormCard>
 
       <QrScanner
         key={session.generation}
@@ -197,6 +181,7 @@ export default function NewSaleScreen() {
         onClose={closeScanner}
         context="New sale"
         onScan={session.onScan}
+        labels={LABELS}
         rows={session.rows}
         onScanned={session.onScanned}
         pending={session.pending}
@@ -261,10 +246,67 @@ export default function NewSaleScreen() {
   );
 }
 
+/** One item in the basket. Tapping it changes the price; its cost is there so the price isn't set below it. */
+function BasketRow({ line: l, onEdit, onRemove }: { line: Line; onEdit: () => void; onRemove: () => void }) {
+  const theme = useTheme();
+  const net = lineNet(l);
+  const cost = avgCost(l);
+  const off = discountText(l.discount?.type ?? null, l.discount?.value ?? null);
+  return (
+    <View style={styles.row}>
+      <Pressable
+        onPress={onEdit}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit price of ${l.item_name}`}
+        style={({ pressed }) => [styles.edit, pressed && { backgroundColor: theme.surfaceAlt }]}
+      >
+        <View style={styles.flex}>
+          <AppText variant="bodyStrong" numberOfLines={2}>
+            {l.item_name}
+          </AppText>
+          <AppText variant="caption" color="muted">
+            {quantityText(l)}
+            {l.unit_price === null ? '' : ` × ${formatMoney(l.unit_price)}`}
+            {off ? ` · ${off}` : ''}
+          </AppText>
+          <AppText variant="caption" color={belowCost(l) ? 'warning' : 'muted'}>
+            {cost === null
+              ? 'Cost unknown'
+              : belowCost(l)
+                ? `At or below cost, ${formatMoney(cost)} each`
+                : `Cost ${formatMoney(cost)} each`}
+          </AppText>
+        </View>
+        {net === null ? (
+          <AppText variant="data" color="warning">
+            {l.price_later ? 'Price later' : 'Set price'}
+          </AppText>
+        ) : (
+          <AppText variant="bodyStrong" style={styles.amount}>
+            {formatMoney(net)}
+          </AppText>
+        )}
+      </Pressable>
+      <Pressable
+        onPress={onRemove}
+        accessibilityRole="button"
+        accessibilityLabel={`Remove ${l.item_name}`}
+        style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+      >
+        <Icon name="x" size={20} color="muted" />
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  actions: { gap: Spacing.md, marginBottom: Spacing.lg },
-  list: { gap: Spacing.md },
-  head: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.md },
-  priceRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.md },
+  actions: { flexDirection: 'row', gap: Spacing.md },
+  // The heading brings its own 32 above it; the form's gap would come on top.
+  basket: { marginTop: -Spacing.md },
+  row: { flexDirection: 'row', alignItems: 'stretch' },
+  edit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.md, paddingRight: 0 },
+  amount: { fontFamily: FontFamily.sansSemiBold },
+  remove: { width: 56, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.6 },
 });

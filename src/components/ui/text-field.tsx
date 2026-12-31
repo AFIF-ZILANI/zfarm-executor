@@ -2,6 +2,7 @@ import { useState, type ComponentRef, type Ref } from 'react';
 import { Pressable, TextInput, View, StyleSheet, type TextInputProps } from 'react-native';
 
 import { AppText } from '@/components/ui/text';
+import { useErrorField } from '@/components/ui/field-error';
 import { Icon } from '@/components/ui/icon';
 import { FontFamily, Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -34,6 +35,7 @@ export function TextField({
   ...rest
 }: TextFieldProps) {
   const theme = useTheme();
+  const wrap = useErrorField(error);
   const [focused, setFocused] = useState(false);
   // A password field gets a show/hide eye; it starts hidden.
   const [revealed, setRevealed] = useState(false);
@@ -41,7 +43,7 @@ export function TextField({
   const borderColor = error ? theme.critical : focused ? theme.primary : theme.line;
 
   return (
-    <View style={styles.wrap}>
+    <View ref={wrap} style={styles.wrap}>
       {hideLabel ? null : (
         <AppText variant="eyebrow" color="muted">
           {label}
@@ -60,7 +62,7 @@ export function TextField({
             styles.input,
             {
               color: theme.ink,
-              backgroundColor: theme.surfaceAlt,
+              backgroundColor: theme.field,
               borderColor,
               borderWidth: error || focused ? 2 : 1,
               minHeight: multiline ? 88 : Size.input,

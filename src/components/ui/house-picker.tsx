@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { humanise } from '@/lib/profile-format';
 import { PickerField } from '@/components/ui/picker-field';
 import { useGetAllPages } from '@/lib/api';
+import { buildHouseLines, filterHouses } from '@/lib/houses-summary';
+import { useAllBalances } from '@/lib/queries';
 import type { House } from '@/lib/types';
 
 const HOUSES_KEY = ['houses', 'active'];
@@ -43,24 +44,36 @@ type HousePickerProps = {
   error?: string;
   /** Overrides the "House" eyebrow — the transfer form needs "To". */
   label?: string;
+  /** For a form about the birds themselves: a house with none in it can't be logged, so it isn't offered. */
+  withBirds?: boolean;
 };
 
-export function HousePicker({ value, onChange, error, label = 'House' }: HousePickerProps) {
+export function HousePicker({ value, onChange, error, label = 'House', withBirds = false }: HousePickerProps) {
   const { data, isLoading, isError, refetch } = useHouseOptions();
+  const balancesQ = useAllBalances();
+  const balances = balancesQ.data?.results;
+  const lines = buildHouseLines(data?.results ?? [], balances ?? []);
+  const birds = new Map(lines.map((l) => [l.house.id, l.balance?.quantity ?? 0]));
+  // Counts that didn't load are not "no birds": then every house is offered, without a count.
+  const shown = withBirds && balances ? filterHouses(lines, 'RUNNING') : lines;
 
   return (
     <PickerField
       label={label}
       value={value}
-      options={data?.results ?? []}
+      options={shown.map((l) => l.house)}
       getKey={(h) => h.id}
       getLabel={(h) => h.name}
-      getSubLabel={(h) => humanise(h.type)}
+      getSubLabel={(h) => {
+        if (!balances) return undefined;
+        const n = birds.get(h.id) ?? 0;
+        return n > 0 ? `${n.toLocaleString()} ${n === 1 ? 'bird' : 'birds'}` : 'Empty';
+      }}
       onChange={onChange}
-      loading={isLoading}
+      loading={isLoading || balancesQ.isLoading}
       onRetry={isError && !data ? () => void refetch() : undefined}
       error={error}
-      emptyLabel="No active houses."
+      emptyLabel={withBirds && data?.results.length ? 'No house has birds right now.' : 'No active houses.'}
     />
   );
 }

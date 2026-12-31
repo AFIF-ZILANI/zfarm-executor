@@ -4,10 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { SheetModal } from '@/components/price-sheet';
 import { Button } from '@/components/ui/button';
+import { useErrorField } from '@/components/ui/field-error';
 import { Icon } from '@/components/ui/icon';
 import { TextField } from '@/components/ui/text-field';
 import { AppText } from '@/components/ui/text';
-import { Radius, Size, Spacing } from '@/constants/theme';
+import { MinTouchTarget, Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetData } from '@/lib/api';
 import { formatMoney, parseMoney } from '@/lib/format';
@@ -25,6 +26,7 @@ const owes = (c: CounterCustomer) => (parseMoney(c.owed) > 0 ? ` · owes ${forma
 export function CustomerPicker({ value, onChange, error }: Props) {
   const theme = useTheme();
   const queryClient = useQueryClient();
+  const wrap = useErrorField(error);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState('');
@@ -75,7 +77,7 @@ export function CustomerPicker({ value, onChange, error }: Props) {
   };
 
   return (
-    <View style={styles.wrap}>
+    <View ref={wrap} style={styles.wrap}>
       <AppText variant="eyebrow" color="muted">
         Customer
       </AppText>
@@ -85,7 +87,7 @@ export function CustomerPicker({ value, onChange, error }: Props) {
         accessibilityLabel={value ? `Customer ${value.name}` : 'Choose a customer'}
         style={[
           styles.field,
-          { backgroundColor: theme.surfaceAlt, borderColor: error ? theme.critical : theme.line },
+          { backgroundColor: theme.field, borderColor: error ? theme.critical : theme.line },
         ]}
       >
         <View style={styles.flex}>
@@ -150,6 +152,16 @@ export function CustomerPicker({ value, onChange, error }: Props) {
               onChangeText={setQuery}
               autoCorrect={false}
             />
+            <Button
+              variant="secondary"
+              label="New customer"
+              icon="plus"
+              block
+              onPress={() => {
+                setForm((f) => ({ ...f, name: query.trim() }));
+                setCreating(true);
+              }}
+            />
             {list.isLoading ? (
               <ActivityIndicator color={theme.muted} />
             ) : list.isError ? (
@@ -159,36 +171,33 @@ export function CustomerPicker({ value, onChange, error }: Props) {
                 No customer found.
               </AppText>
             ) : (
-              (list.data ?? []).map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => {
-                    onChange(c);
-                    close();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${c.name}, ${c.mobile}`}
-                  style={[styles.row, { borderColor: theme.line }]}
-                >
-                  <AppText variant="bodyStrong" numberOfLines={1}>
-                    {c.name}
-                  </AppText>
-                  <AppText variant="caption" color="muted" numberOfLines={1}>
-                    {c.mobile}
-                    {owes(c)}
-                  </AppText>
-                </Pressable>
-              ))
+              <View>
+                {(list.data ?? []).map((c, i) => (
+                  <Pressable
+                    key={c.id}
+                    onPress={() => {
+                      onChange(c);
+                      close();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.name}, ${c.mobile}`}
+                    style={({ pressed }) => [
+                      styles.row,
+                      i > 0 && { borderTopWidth: 1, borderColor: theme.line },
+                      pressed && { backgroundColor: theme.surfaceAlt },
+                    ]}
+                  >
+                    <AppText variant="body" numberOfLines={1} style={styles.flex}>
+                      {c.name}
+                    </AppText>
+                    <AppText variant="caption" color="muted" numberOfLines={1}>
+                      {c.mobile}
+                      {owes(c)}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </View>
             )}
-            <Button
-              variant="secondary"
-              label="New customer"
-              icon="plus"
-              onPress={() => {
-                setForm((f) => ({ ...f, name: query.trim() }));
-                setCreating(true);
-              }}
-            />
           </View>
         )}
       </SheetModal>
@@ -203,12 +212,12 @@ const styles = StyleSheet.create({
     minHeight: Size.input,
     borderWidth: 1,
     borderRadius: Radius.control,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
   },
   sheet: { gap: Spacing.md },
-  row: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: Spacing.md },
+  row: { minHeight: MinTouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.sm },
 });

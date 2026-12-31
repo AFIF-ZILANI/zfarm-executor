@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  allOf,
   formatEntered,
   unitName,
   usableUnits,
@@ -146,6 +147,11 @@ assert.equal(formatBalance(2.0), '2');
   ]);
   assert.deepEqual(attentionOrder(lines).map((l) => l.item.id), ['feed', 'vac', 'husk', 'water'], 'low, then in stock, then empty (each A-Z)');
 }
+
+// "All of it" stays in the picked unit only when that is a whole number.
+assert.deepEqual(allOf(300, { unit: 'KG' }, { unit: 'BAG', factor: 50 }), { quantity: '6', unit: 'BAG' });
+assert.deepEqual(allOf(340, { unit: 'KG' }, { unit: 'BAG', factor: 50 }), { quantity: '340', unit: 'KG' });
+assert.deepEqual(allOf(4.65, { unit: 'KG' }, { unit: 'KG', factor: 1 }), { quantity: '4.65', unit: 'KG' });
 
 console.log('stock-summary checks passed');
 

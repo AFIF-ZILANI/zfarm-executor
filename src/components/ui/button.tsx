@@ -16,6 +16,8 @@ type ButtonProps = {
   icon?: IconName;
   /** Full width inside the screen padding. Default for primary. */
   block?: boolean;
+  /** As tall as the primary button it sits next to. */
+  tall?: boolean;
 };
 
 /** The four button variants in docs/design.md §4.4. Sizes are fixed there, so
@@ -28,6 +30,7 @@ export function Button({
   loading,
   icon,
   block,
+  tall,
 }: ButtonProps) {
   const theme = useTheme();
   const isDisabled = disabled || loading;
@@ -35,7 +38,7 @@ export function Button({
   const looksDisabled = disabled && !loading;
 
   const height =
-    variant === 'primary' || variant === 'destructive'
+    tall || variant === 'primary' || variant === 'destructive'
       ? Size.buttonPrimary
       : variant === 'secondary'
         ? Size.buttonSecondary
@@ -88,7 +91,7 @@ export function Button({
         ) : icon ? (
           <Icon name={icon} size={20} color={labelColor} />
         ) : null}
-        <AppText variant="label" color={labelColor}>
+        <AppText variant="bodyStrong" color={labelColor}>
           {label}
         </AppText>
       </View>

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useNetworkState } from 'expo-network';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
 import { FormScreen } from '@/components/ui/form-screen';
-import { Card } from '@/components/ui/card';
+import { FormCard } from '@/components/ui/form-card';
 import { Button } from '@/components/ui/button';
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
 import { Icon } from '@/components/ui/icon';
@@ -18,10 +18,11 @@ import { OfflineNote } from '@/components/scan-parts';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetData } from '@/lib/api';
-import { goBack } from '@/lib/nav';
+import { settled, useSave } from '@/lib/use-save';
 import { isStockCode, scanErrorMessage, type ScanResult } from '@/lib/scan';
 import type { StockUnit } from '@/lib/types';
 import { METHOD_LABEL, bottleProblem, type VaccineScheduleRow } from '@/lib/vaccine-schedule';
+import { ask } from '@/lib/ask';
 
 const LABELS: ScanLabels = {
   done: 'added',
@@ -48,7 +49,7 @@ export default function ConfirmVaccineScreen() {
   const [bottles, setBottles] = useState<Bottle[]>([]);
   const [rows, setRows] = useState<ScanRow[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
   // Typed codes, for a label the camera can't read.
   const [typed, setTyped] = useState('');
   const [typedNote, setTypedNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -89,26 +90,25 @@ export default function ConfirmVaccineScreen() {
   };
 
   const submit = async () => {
-    setSubmitting(true);
     try {
-      await apiFetch(`/batch-vaccine-schedules/${id}/confirm`, {
-        method: 'POST',
-        body: JSON.stringify({
-          idempotency_key: key,
-          house_id,
-          bottles: bottles.map((b) => ({ stock_unit_id: b.id })),
-        }),
+      await run('Confirming…', 'Confirmed', async () => {
+        await apiFetch(`/batch-vaccine-schedules/${id}/confirm`, {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotency_key: key,
+            house_id,
+            bottles: bottles.map((b) => ({ stock_unit_id: b.id })),
+          }),
+        });
+        void settled().then(() => {
+          for (const queryKey of [['batch-vaccine-schedules', batch_id], ['vaccinations'], ['consumptions'], ['house-stock'], ['items']]) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        });
+        return true;
       });
-      void queryClient.invalidateQueries({ queryKey: ['batch-vaccine-schedules', batch_id] });
-      void queryClient.invalidateQueries({ queryKey: ['vaccinations'] });
-      void queryClient.invalidateQueries({ queryKey: ['consumptions'] });
-      void queryClient.invalidateQueries({ queryKey: ['house-stock'] });
-      void queryClient.invalidateQueries({ queryKey: ['items'] });
-      goBack();
     } catch (err) {
-      Alert.alert("Couldn't confirm", err instanceof Error ? err.message : 'Something went wrong.');
-    } finally {
-      setSubmitting(false);
+      ask("Couldn't confirm", err instanceof Error ? err.message : 'Something went wrong.');
     }
   };
 
@@ -120,44 +120,44 @@ export default function ConfirmVaccineScreen() {
   const count = `${bottles.length} bottle${bottles.length === 1 ? '' : 's'}`;
 
   const review = () =>
-    Alert.alert(
+    ask(
       `Confirm ${purposeLabel ?? 'this vaccine'} in ${houseName ?? 'this house'}?`,
       `${byProduct.map((p) => `${p.name} × ${p.codes.length}`).join('\n')}\n\n${
         bottles.length === 1 ? 'The bottle is' : `All ${bottles.length} bottles are`
       } recorded as used up.`,
       [
-        { text: 'Back', style: 'cancel' },
-        { text: 'Confirm', onPress: () => void submit() },
+        { text: 'Go back', style: 'cancel' },
+        { text: 'Yes, confirm', onPress: () => void submit() },
       ],
     );
 
   return (
     <FormScreen
       title="Confirm vaccine"
-      hint={row ? [row.purposeRef.label, houseName, `Day ${row.day}`, row.method ? METHOD_LABEL[row.method] : null].filter(Boolean).join(' · ') : undefined}
+      hint={row ? [row.purposeRef.label, houseName, `Day ${row.day}`, row.method ? METHOD_LABEL[row.method] : null].filter(Boolean).join(', ') : undefined}
       dirty={bottles.length > 0}
       submit={{
-        label: bottles.length ? `Confirm · ${count} used` : 'Scan a bottle first',
+        label: bottles.length ? `Confirm, ${count} used` : 'Scan a bottle first',
         onPress: review,
         disabled: !row || bottles.length === 0 || offline,
-        loading: submitting,
+        saving,
       }}
     >
       {scheduleQ.isPending ? (
         <Skeleton height={160} />
       ) : scheduleQ.isError && !scheduleQ.data ? (
-        <Card>
+        <FormCard>
           <LoadFailed what="the vaccine schedule" onRetry={() => void scheduleQ.refetch()} />
-        </Card>
+        </FormCard>
       ) : !row ? (
-        <Card>
+        <FormCard>
           <EmptyState compact icon="alert-circle" tint="surfaceAlt" title="This vaccine isn't on the schedule any more." />
-        </Card>
+        </FormCard>
       ) : (
         <>
           {offline ? <OfflineNote what="Confirming a vaccine" /> : null}
 
-          <Card rows eyebrow="Bottles used" note={bottles.length ? String(bottles.length) : undefined}>
+          <FormCard title="Bottles used" hint={bottles.length ? count : undefined}>
             {bottles.length === 0 ? (
               <EmptyState
                 compact
@@ -167,14 +167,14 @@ export default function ConfirmVaccineScreen() {
                 body="Scan each bottle you used. Each one is recorded as used up."
               />
             ) : (
-              byProduct.map((p, gi) => (
-                <View key={p.name} style={[styles.group, gi > 0 && { borderTopColor: theme.line, borderTopWidth: 1 }]}>
-                  <AppText variant="bodyStrong" numberOfLines={2} style={styles.product}>
+              byProduct.map((p) => (
+                <View key={p.name}>
+                  <AppText variant="bodyStrong" numberOfLines={2}>
                     {p.name}
                   </AppText>
                   {p.codes.map((b) => (
-                    <View key={b.id} style={[styles.code, { borderTopColor: theme.line }]}>
-                      <AppText variant="data" style={styles.flex}>
+                    <View key={b.id} style={styles.code}>
+                      <AppText variant="body" color="muted" style={styles.flex}>
                         {b.label}
                       </AppText>
                       <Pressable
@@ -191,7 +191,7 @@ export default function ConfirmVaccineScreen() {
                 </View>
               ))
             )}
-          </Card>
+          </FormCard>
 
           {offline ? null : (
             <View style={styles.actions}>
@@ -203,7 +203,7 @@ export default function ConfirmVaccineScreen() {
                 block
               />
               {typing ? (
-                <Card style={styles.typed}>
+                <FormCard>
                   <TextField
                     label="Bottle code"
                     value={typed}
@@ -222,9 +222,9 @@ export default function ConfirmVaccineScreen() {
                     </AppText>
                   ) : null}
                   <Button variant="secondary" label="Add bottle" disabled={!typed.trim()} onPress={() => void addTyped()} block />
-                </Card>
+                </FormCard>
               ) : (
-                <Button variant="ghost" label="Type a code instead" onPress={() => setTyping(true)} />
+                <Button variant="ghost" label="Type a code instead" onPress={() => setTyping(true)} block />
               )}
             </View>
           )}
@@ -247,17 +247,15 @@ export default function ConfirmVaccineScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  group: { paddingTop: Spacing.md },
-  product: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.sm },
-  code: {
-    flexDirection: 'row',
+  code: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
+  // Pulled out so the cross lines up with the card's own edge.
+  remove: {
+    width: 48,
+    height: 48,
+    marginRight: -Spacing.md,
     alignItems: 'center',
-    minHeight: 48,
-    paddingLeft: Spacing.lg,
-    paddingRight: Spacing.xs,
-    borderTopWidth: 1,
+    justifyContent: 'center',
+    borderRadius: Radius.control,
   },
-  remove: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.control },
   actions: { gap: Spacing.sm },
-  typed: { gap: Spacing.md },
 });

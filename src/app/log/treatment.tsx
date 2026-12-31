@@ -4,16 +4,17 @@ import { useLocalSearchParams } from 'expo-router';
 import { FormCard } from '@/components/ui/form-card';
 import { FormScreen } from '@/components/ui/form-screen';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
-import { BatchResolver, useResolvedBatch } from '@/components/ui/batch-resolver';
+import { BatchResolver, houseProblem, useResolvedBatch } from '@/components/ui/batch-resolver';
 import { NumberField } from '@/components/ui/number-field';
 import { TextField } from '@/components/ui/text-field';
 import { PickerField } from '@/components/ui/picker-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import type { Doctor } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 
 type TreatmentType = 'medication' | 'vaccination';
 
@@ -45,9 +46,10 @@ export default function TreatmentScreen() {
   const [cause, setCause] = useState('');
   const [doctor, setDoctor] = useState<Doctor | null>(null);
   const [remarks, setRemarks] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
-  const { balance } = useResolvedBatch(house?.id);
+  const flock = useResolvedBatch(house?.id);
+  const { balance } = flock;
   const { data: doctors, isLoading: doctorsLoading, isError: doctorsFailed, refetch: refetchDoctors } = useGetData<Paginated<Doctor>>(
     '/doctors?limit=100',
     ['doctors'],
@@ -57,15 +59,18 @@ export default function TreatmentScreen() {
   const dosageValid = isVaccination
     ? Number(dosage) > 0 && Number.isInteger(Number(dosage))
     : dosage.trim() !== '';
-  const isValid = !!house && !!balance && name.trim() !== '' && dosageValid;
+  const { shown, attempt, check } = useProblems({
+    house: houseProblem(house, flock),
+    name: name.trim() ? undefined : `Enter the ${isVaccination ? 'vaccine' : 'medicine'} name.`,
+    dosage: dosageValid ? undefined : `Enter the ${isVaccination ? 'dose' : 'dosage'}.`,
+  });
 
   const handleSubmit = async () => {
-    if (!house || !balance || !employee) return;
-    setSubmitting(true);
-    try {
-      const endpoint = isVaccination ? '/vaccinations' : '/medications';
-      const nameField = isVaccination ? 'vaccine_name' : 'medicine_name';
-      const queued = await submit({
+    if (!check() || !house || !balance || !employee) return;
+    const endpoint = isVaccination ? '/vaccinations' : '/medications';
+    const nameField = isVaccination ? 'vaccine_name' : 'medicine_name';
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint,
         body: {
           batch_id: balance.batch_id,
@@ -76,32 +81,20 @@ export default function TreatmentScreen() {
           ...(remarks.trim() && { remarks: remarks.trim() }),
         },
         taskId: params.task_id,
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   return (
     <FormScreen
       title="Log treatment"
       hint={isVaccination ? 'A vaccination given to a flock.' : 'A medicine given to a flock.'}
+      attempt={attempt}
       dirty={!!name || !!dosage || !!cause || !!remarks}
       submit={{
         label: isVaccination ? 'Record vaccination' : 'Record medication',
         onPress: handleSubmit,
-        disabled: !isValid,
-        reason: !house
-          ? 'Pick a house first.'
-          : !balance
-            ? undefined
-            : name.trim() === ''
-              ? `Enter the ${isVaccination ? 'vaccine' : 'medicine'} name.`
-              : !dosageValid
-                ? `Enter the ${isVaccination ? 'dose' : 'dosage'}.`
-                : undefined,
-        loading: submitting,
+        saving,
       }}
     >
       {/* Switching preserves house and the shared fields — a worker who picked
@@ -117,7 +110,7 @@ export default function TreatmentScreen() {
       />
 
       <FormCard>
-        <HousePicker value={house} onChange={setHouse} />
+        <HousePicker withBirds value={house} onChange={setHouse} error={shown.house} />
         <BatchResolver houseId={house?.id} />
       </FormCard>
 
@@ -126,6 +119,7 @@ export default function TreatmentScreen() {
           label={isVaccination ? 'Vaccine name' : 'Medication name'}
           value={name}
           onChangeText={setName}
+          error={shown.name}
         />
 
         {isVaccination ? (
@@ -134,6 +128,7 @@ export default function TreatmentScreen() {
             value={dosage}
             onChangeText={setDosage}
             unit="doses"
+            error={shown.dosage}
             allowDecimal={false}
           />
         ) : (
@@ -144,6 +139,7 @@ export default function TreatmentScreen() {
             value={dosage}
             onChangeText={setDosage}
             placeholder="e.g. 2ml/L for 5 days"
+            error={shown.dosage}
           />
         )}
       </FormCard>

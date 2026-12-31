@@ -28,24 +28,17 @@ export type ActivityEntry = {
   fixed?: { at: string; by: string | null; reason: string | null };
 };
 
-type Look = {
-  icon: IconName;
-  tint: 'tintRed' | 'tintAmber' | 'tintBlue' | 'tintGreen' | 'surfaceAlt';
-  color: 'critical' | 'warning' | 'info' | 'success' | 'muted';
-};
-
-/** How each kind reads at a glance: deaths red, use and things leaving amber, arrivals green. */
-export const ACTIVITY_LOOK: Record<ActivityKind, Look> = {
-  MORTALITY: { icon: 'alert-circle', tint: 'tintRed', color: 'critical' },
-  USE: { icon: 'package', tint: 'tintAmber', color: 'warning' },
-  WEIGHT: { icon: 'bar-chart-2', tint: 'tintBlue', color: 'info' },
-  ENVIRONMENT: { icon: 'thermometer', tint: 'tintBlue', color: 'info' },
-  BIRDS_IN: { icon: 'arrow-down-circle', tint: 'tintGreen', color: 'success' },
-  BIRDS_OUT: { icon: 'arrow-up-circle', tint: 'tintAmber', color: 'warning' },
-  STOCK_IN: { icon: 'log-in', tint: 'tintGreen', color: 'success' },
-  STOCK_OUT: { icon: 'log-out', tint: 'tintAmber', color: 'warning' },
-  ADJUSTMENT: { icon: 'clipboard', tint: 'surfaceAlt', color: 'muted' },
-  VACCINE: { icon: 'shield', tint: 'tintGreen', color: 'success' },
+export const ACTIVITY_ICON: Record<ActivityKind, IconName> = {
+  MORTALITY: 'alert-circle',
+  USE: 'package',
+  WEIGHT: 'bar-chart-2',
+  ENVIRONMENT: 'thermometer',
+  BIRDS_IN: 'arrow-down-circle',
+  BIRDS_OUT: 'arrow-up-circle',
+  STOCK_IN: 'log-in',
+  STOCK_OUT: 'log-out',
+  ADJUSTMENT: 'clipboard',
+  VACCINE: 'shield',
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;

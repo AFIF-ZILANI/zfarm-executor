@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Modal, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { BackHandler, Modal, StyleSheet, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useKeepAwake } from 'expo-keep-awake';
 
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Header } from '@/components/ui/header';
 import { Icon } from '@/components/ui/icon';
-import { Screen } from '@/components/ui/screen';
 import { AppText } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { FormCard } from '@/components/ui/form-card';
+import { FormHeader, FormScreen } from '@/components/ui/form-screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   applyLaptop,
   birdTotal,
@@ -29,6 +28,7 @@ import { connectToLaptop, loadWebRTC, NEEDS_INSTALLED_APP, type BirdStream } fro
 import { formatTime } from '@/lib/format';
 import { goBack } from '@/lib/nav';
 import { useSession } from '@/lib/session';
+import { ask } from '@/lib/ask';
 
 const HISTORY_KEY = 'fms:bird-counts';
 const LAPTOP_KEY = 'fms:bird-laptop';
@@ -72,7 +72,7 @@ export default function CountBirdsScreen() {
     saved.current = saveCount(saved.current, next);
     setHistory(saved.current);
     AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(saved.current)).catch(() =>
-      Alert.alert("Couldn't save the count", 'Write the number down before closing this page.'),
+      ask("Couldn't save the count", 'Write the number down before closing this page.'),
     );
   }, []);
 
@@ -107,7 +107,7 @@ export default function CountBirdsScreen() {
         },
         lost: () => {
           disconnect();
-          Alert.alert('Connection lost', 'The laptop stopped answering. Any count in progress was saved and marked not reliable.');
+          ask('Connection lost', 'The laptop stopped answering. Any count in progress was saved and marked not reliable.');
         },
       });
       if (gone.current) return next.close();
@@ -116,7 +116,7 @@ export default function CountBirdsScreen() {
       setLaptop(address);
       AsyncStorage.setItem(LAPTOP_KEY, address).catch(() => {});
     } catch (e) {
-      if (!gone.current) Alert.alert("Couldn't connect", e instanceof Error ? e.message : 'Something went wrong. Try again.');
+      if (!gone.current) ask("Couldn't connect", e instanceof Error ? e.message : 'Something went wrong. Try again.');
     } finally {
       setConnecting(false);
     }
@@ -124,7 +124,7 @@ export default function CountBirdsScreen() {
 
   const leave = useCallback(() => {
     if (!open.current) return goBack();
-    Alert.alert('Stop counting?', 'The count so far is saved, but marked not reliable. Use Stop counting to finish it properly.', [
+    ask('Stop counting?', 'The count so far is saved, but marked not reliable. Use Stop counting to finish it properly.', [
       { text: 'Keep counting', style: 'cancel' },
       { text: 'Leave', style: 'destructive', onPress: goBack },
     ]);
@@ -141,10 +141,39 @@ export default function CountBirdsScreen() {
   if (!signedIn) return null;
   const canStream = loadWebRTC() !== null;
 
-  return (
-    <Screen>
-      <Header title="Count birds" leading="back" onLeadingPress={leave} />
+  const known = parseLaptop(laptop) !== null;
+  const scan = () => setFinding(true);
 
+  return (
+    <FormScreen
+      title="Count birds"
+      leading="back"
+      onLeave={leave}
+      solid={!!link}
+      hint={link ? undefined : 'Start the counting program on the laptop, on the same Wi-Fi as this phone.'}
+      submit={
+        link
+          ? state?.counting
+            ? { label: 'Stop counting', destructive: true, onPress: () => link.stop(open.current?.adjustment ?? 0) }
+            : {
+                label: 'Start counting',
+                disabled: !state?.line,
+                onPress: link.start,
+                secondary: { label: 'Disconnect', onPress: disconnect },
+              }
+          : !canStream
+            ? { label: "Scan the laptop's code", icon: 'maximize', disabled: true, reason: NEEDS_INSTALLED_APP, onPress: scan }
+            : known
+              ? {
+                  label: 'Connect to laptop',
+                  icon: 'video',
+                  loading: connecting,
+                  onPress: () => void connect(laptop),
+                  secondary: connecting ? undefined : { label: "Scan the laptop's code", onPress: scan },
+                }
+              : { label: "Scan the laptop's code", icon: 'maximize', loading: connecting, onPress: scan }
+      }
+    >
       {link ? (
         <Streaming
           link={link}
@@ -154,31 +183,9 @@ export default function CountBirdsScreen() {
             const c = open.current;
             if (c && birdTotal(c) + by >= 0) keep({ ...c, adjustment: c.adjustment + by });
           }}
-          onStop={() => link.stop(open.current?.adjustment ?? 0)}
-          onDisconnect={disconnect}
         />
       ) : (
-        <>
-          <Card>
-            <AppText variant="body" color="inkSoft">
-              {canStream ? 'Start the counting program on the laptop, on the same Wi-Fi as this phone.' : NEEDS_INSTALLED_APP}
-            </AppText>
-            <View style={styles.buttons}>
-              {parseLaptop(laptop) ? (
-                <Button label="Connect to laptop" icon="video" onPress={() => void connect(laptop)} loading={connecting} disabled={!canStream} />
-              ) : null}
-              <Button
-                variant={parseLaptop(laptop) ? 'secondary' : 'primary'}
-                label="Scan the laptop's code"
-                icon="maximize"
-                onPress={() => setFinding(true)}
-                disabled={connecting || !canStream}
-                block
-              />
-            </View>
-          </Card>
-          <History counts={history} />
-        </>
+        <History counts={history} />
       )}
 
       {finding ? (
@@ -190,7 +197,7 @@ export default function CountBirdsScreen() {
           }}
         />
       ) : null}
-    </Screen>
+    </FormScreen>
   );
 }
 
@@ -199,15 +206,11 @@ function Streaming({
   state,
   count,
   onAdjust,
-  onStop,
-  onDisconnect,
 }: {
   link: BirdStream;
   state: LaptopState | null;
   count: BirdCount | null;
   onAdjust: (by: number) => void;
-  onStop: () => void;
-  onDisconnect: () => void;
 }) {
   useKeepAwake(); // the phone sits on a stand; a sleeping screen would stop the camera
   const theme = useTheme();
@@ -230,7 +233,7 @@ function Streaming({
         {Picture ? <Picture streamURL={link.stream.toURL()} objectFit="contain" style={styles.flex} /> : null}
       </View>
 
-      <Card style={styles.card}>
+      <FormCard>
         <AppText variant="bodyStrong" accessibilityLiveRegion="polite">
           {status}
         </AppText>
@@ -240,35 +243,25 @@ function Streaming({
           </AppText>
         ) : null}
 
-        <View style={styles.buttons}>
-          {counting ? (
-            <>
-              <View style={styles.pair}>
-                <View style={styles.flex}>
-                  <Button variant="secondary" label="−1 bird" onPress={() => onAdjust(-1)} block />
-                </View>
-                <View style={styles.flex}>
-                  <Button variant="secondary" label="+1 bird" onPress={() => onAdjust(1)} block />
-                </View>
-              </View>
-              <Button variant="destructive" label="Stop counting" onPress={onStop} />
-            </>
-          ) : (
-            <>
-              <Button label="Start counting" onPress={link.start} disabled={!state?.line} />
-              <Button variant="secondary" label="Disconnect" onPress={onDisconnect} block />
-            </>
-          )}
-        </View>
+        {counting ? (
+          <View style={styles.pair}>
+            <View style={styles.flex}>
+              <Button variant="secondary" label="−1 bird" onPress={() => onAdjust(-1)} block />
+            </View>
+            <View style={styles.flex}>
+              <Button variant="secondary" label="+1 bird" onPress={() => onAdjust(1)} block />
+            </View>
+          </View>
+        ) : null}
         {/* Below the buttons, so a message appearing mid-count never moves a button from under a thumb. */}
         {count && count.adjustment !== 0 ? (
-          <AppText variant="caption" color="muted" style={styles.note}>
+          <AppText variant="caption" color="muted">
             Camera {count.counted}, corrected by {count.adjustment > 0 ? '+' : ''}
             {count.adjustment}
           </AppText>
         ) : null}
         {count && !count.reliable ? <NotReliable /> : null}
-      </Card>
+      </FormCard>
     </>
   );
 }
@@ -288,12 +281,12 @@ function History({ counts }: { counts: BirdCount[] | null }) {
   const theme = useTheme();
   if (!counts) return null;
   return (
-    <Card rows eyebrow="History" note={counts.length ? String(counts.length) : undefined} style={styles.card}>
+    <FormCard title="History" hint={counts.length ? String(counts.length) : undefined}>
       {counts.length === 0 ? (
         <EmptyState compact icon="list" tint="surfaceAlt" title="No counts yet." body="Each count is kept here with its date and time." />
       ) : (
-        counts.map((c) => (
-          <View key={c.startedAt} style={[styles.row, { borderTopColor: theme.line }]}>
+        counts.map((c, i) => (
+          <View key={c.startedAt} style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line, paddingTop: Spacing.md }]}>
             <View style={styles.flex}>
               <AppText variant="bodyStrong">{dayOf(c.startedAt)}</AppText>
               <AppText variant="caption" color="muted">
@@ -311,13 +304,14 @@ function History({ counts }: { counts: BirdCount[] | null }) {
           </View>
         ))
       )}
-    </Card>
+    </FormCard>
   );
 }
 
 /** Reads the laptop's QR code, or takes the same text typed in. */
 function FindLaptop({ onClose, onFound }: { onClose: () => void; onFound: (address: string) => void }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const [permission, ask] = useCameraPermissions();
   const [typed, setTyped] = useState('');
   const [wrong, setWrong] = useState(false);
@@ -331,65 +325,57 @@ function FindLaptop({ onClose, onFound }: { onClose: () => void; onFound: (addre
   };
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.find, { backgroundColor: theme.ground }]}>
-        <Header title="Find the laptop" leading="close" onLeadingPress={onClose} />
-        {/* Above the camera: the keyboard covers the lower half, and a field there can't be seen. */}
-        <TextField
-          label="Point the camera at the code on the laptop, or type it"
-          value={typed}
-          onChangeText={(t) => {
-            setTyped(t);
-            setWrong(false);
-          }}
-          placeholder="192.168.0.5:8765/ab12cd34"
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="go"
-          onSubmitEditing={() => take(typed)}
-          error={wrong ? "That isn't the laptop's code. Check it and try again." : undefined}
-        />
-        <Button label="Connect" onPress={() => take(typed)} disabled={!typed.trim()} />
-        <View style={[styles.scanner, { backgroundColor: theme.surfaceAlt }]}>
-          {permission?.granted ? (
-            <CameraView
-              style={styles.flex}
-              facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={(r) => take(r.data)}
-            />
-          ) : permission ? (
-            <EmptyState
-              compact
-              icon="camera-off"
-              tint="surfaceAlt"
-              title="Camera access is off."
-              action={{ label: 'Allow camera', onPress: () => void ask() }}
-            />
-          ) : null}
+    <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <View style={[styles.flex, { backgroundColor: theme.ground }]}>
+        <FormHeader title="Find the laptop" leading="close" onLeave={onClose} />
+        <View style={[styles.find, { paddingBottom: insets.bottom + Spacing.md }]}>
+          {/* Above the camera: the keyboard covers the lower half, and a field there can't be seen. */}
+          <TextField
+            label="Point the camera at the code on the laptop, or type it"
+            value={typed}
+            onChangeText={(t) => {
+              setTyped(t);
+              setWrong(false);
+            }}
+            placeholder="192.168.0.5:8765/ab12cd34"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="go"
+            onSubmitEditing={() => take(typed)}
+            error={wrong ? "That isn't the laptop's code. Check it and try again." : undefined}
+          />
+          <Button label="Connect" onPress={() => take(typed)} disabled={!typed.trim()} />
+          <View style={[styles.scanner, { backgroundColor: theme.surfaceAlt }]}>
+            {permission?.granted ? (
+              <CameraView
+                style={styles.flex}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={(r) => take(r.data)}
+              />
+            ) : permission ? (
+              <EmptyState
+                compact
+                icon="camera-off"
+                tint="surfaceAlt"
+                title="Camera access is off."
+                action={{ label: 'Allow camera', onPress: () => void ask() }}
+              />
+            ) : null}
+          </View>
         </View>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  card: { marginTop: Spacing.md },
-  buttons: { gap: Spacing.md, marginTop: Spacing.md },
   pair: { flexDirection: 'row', gap: Spacing.md },
   picture: { height: 320, borderRadius: Radius.card, overflow: 'hidden' },
   total: { fontSize: 88, lineHeight: 100 },
-  note: { marginTop: Spacing.md },
-  warn: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderTopWidth: 1,
-  },
-  find: { flex: 1, paddingHorizontal: Spacing.xl, paddingBottom: Spacing.xl, gap: Spacing.md },
+  warn: { flexDirection: 'row', gap: Spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  find: { flex: 1, padding: Spacing.md, gap: Spacing.md },
   scanner: { flex: 1, borderRadius: Radius.card, overflow: 'hidden', justifyContent: 'center' },
 });

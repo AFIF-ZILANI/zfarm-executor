@@ -2,7 +2,8 @@
  * "Hisab Khata" design tokens (2026-11-10): the ruled ledger every Bangladeshi business keeps. Ink blue
  * carries actions and selection, red is only for losses, deaths and errors, a ledger ochre marks "needs a
  * look" (waiting to upload, low stock, an unusual count). Tiro Bangla for titles, Hind Siliguri for every
- * word and every number (it carries ৳ and Bangla). One corner radius; ruled lines instead of shadows.
+ * word and every number (it carries ৳ and Bangla). Reworked 2026-12-30: soft shadows, glass on floating parts only,
+ * five text sizes, spacing on 8. docs/superpowers/specs/2026-12-30-glass-redesign-design.md.
  *
  * The hex values live in ./ledger.js, shared with tailwind.config.js, so the NativeWind screens and the
  * screens built from these roles can't drift apart. Role names are unchanged from the previous system, so
@@ -18,8 +19,8 @@ import ledger from './ledger';
 /** 10% of a colour, for tinted fills (8-digit hex). */
 const tint = (hex: string) => `${hex}1A`;
 
-/** The ruling colour at half strength: a quiet fill a step off both the ground and a white card (inputs,
- *  skeletons, a segmented track, a pressed row). Not `background`, which would vanish on the ground. */
+/** The ruling colour at half strength: a quiet fill a step off both the ground and a white card (skeletons,
+ * a segmented track, a pressed row). Not `background`, which would vanish on the ground. */
 const half = (hex: string) => `${hex}80`;
 
 function roles(p: typeof ledger.light) {
@@ -31,7 +32,9 @@ function roles(p: typeof ledger.light) {
     ink: p.ink,
     inkSoft: p.muted,
     muted: p.muted,
+    menuLabel: p.menuLabel,
     line: p.line,
+    field: p.field,
 
     // Brand
     primary: p.primary,
@@ -45,6 +48,12 @@ function roles(p: typeof ledger.light) {
     warning: p.warning,
     info: p.primary,
     neutral: p.muted,
+    warningFill: p.warningFill,
+    criticalFill: p.errorFill,
+
+    // The blue header and its glass
+    hero: p.hero,
+    onHero: p.onHero,
 
     // Tint surfaces — card fills only
     tintGreen: tint(p.success),
@@ -54,8 +63,6 @@ function roles(p: typeof ledger.light) {
 
     /** @deprecated v1 name. Use `surface` (fills) or `onPrimary` (text on a fill). */
     paper: p.surface,
-    /** @deprecated v1 name. Use `surfaceAlt`. */
-    field: half(p.line),
   };
 }
 
@@ -96,32 +103,35 @@ type TypeRole = {
 };
 
 /**
- * The whole type scale. Figures (`hero`/`stat`/`figure`/`data`) are Hind Siliguri bold and are the largest
- * thing in their context; titles (`h1`/`h2`) are Tiro Bangla; every other word is Hind Siliguri. Sentence
- * case throughout: `eyebrow` no longer uppercases. Don't add roles outside this set.
+ * The whole type scale: five sizes, 40 / 24 / 17 / 14 / 12. Figures and words are Hind Siliguri, titles are Tiro
+ * Bangla. The largest thing on a screen is its main number (`hero`). Don't add sizes outside this set.
+ *
+ * Weight: semibold for main numbers only, medium for names and actions, regular for everything else.
  */
 export const Type = {
   // Figures
-  hero: { fontFamily: FontFamily.sansBold, fontSize: 40, lineHeight: 48 },
-  stat: { fontFamily: FontFamily.sansBold, fontSize: 32, lineHeight: 40 },
-  figure: { fontFamily: FontFamily.sansBold, fontSize: 22, lineHeight: 28 },
-  data: { fontFamily: FontFamily.sansSemiBold, fontSize: 14, lineHeight: 20 },
+  hero: { fontFamily: FontFamily.sansSemiBold, fontSize: 40, lineHeight: 48 },
+  stat: { fontFamily: FontFamily.sansSemiBold, fontSize: 24, lineHeight: 32 },
+  figure: { fontFamily: FontFamily.sansSemiBold, fontSize: 24, lineHeight: 32 },
+  data: { fontFamily: FontFamily.sansMedium, fontSize: 14, lineHeight: 20 },
 
   // Titles
-  h1: { fontFamily: FontFamily.serif, fontSize: 28, lineHeight: 36 },
-  h2: { fontFamily: FontFamily.serif, fontSize: 22, lineHeight: 28 },
+  h1: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 32 },
+  h2: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 32 },
 
   // Words
-  bodyStrong: { fontFamily: FontFamily.sansSemiBold, fontSize: 17, lineHeight: 26 },
-  body: { fontFamily: FontFamily.sans, fontSize: 17, lineHeight: 26 },
-  label: { fontFamily: FontFamily.sansMedium, fontSize: 15, lineHeight: 22 },
+  bodyStrong: { fontFamily: FontFamily.sansMedium, fontSize: 17, lineHeight: 24 },
+  body: { fontFamily: FontFamily.sans, fontSize: 17, lineHeight: 24 },
+  label: { fontFamily: FontFamily.sansMedium, fontSize: 14, lineHeight: 20 },
   caption: { fontFamily: FontFamily.sans, fontSize: 14, lineHeight: 20 },
-  eyebrow: { fontFamily: FontFamily.sansSemiBold, fontSize: 14, lineHeight: 20 },
+  eyebrow: { fontFamily: FontFamily.sansMedium, fontSize: 14, lineHeight: 20 },
+  /** Tab labels and count badges only. */
+  tab: { fontFamily: FontFamily.sansMedium, fontSize: 12, lineHeight: 16 },
 
   /** @deprecated v1 name. Use `hero`. */
-  reading: { fontFamily: FontFamily.sansBold, fontSize: 40, lineHeight: 48 },
+  reading: { fontFamily: FontFamily.sansSemiBold, fontSize: 40, lineHeight: 48 },
   /** @deprecated v1 name. Use `h2`. */
-  title: { fontFamily: FontFamily.serif, fontSize: 22, lineHeight: 28 },
+  title: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 32 },
 } satisfies Record<string, TypeRole>;
 
 export const Fonts = Platform.select({
@@ -145,7 +155,7 @@ export const Fonts = Platform.select({
   },
 });
 
-/** The approved scale is 4, 8, 16, 24, 40. The names are kept so callers don't change; steps that fell
+/** The approved scale is 4, 8, 16, 24, 32. The names are kept so callers don't change; steps that fell
  *  between (12, 20, 32, 56) snap to the scale, so some names now share a value. */
 export const Spacing = {
   xs: 4,
@@ -154,8 +164,8 @@ export const Spacing = {
   lg: 16,
   xl: 16,
   xxl: 24,
-  xxxl: 40,
-  huge: 40,
+  xxxl: 32,
+  huge: 32,
 
   /** @deprecated v1 ordinal names. */
   half: 2,
@@ -168,32 +178,35 @@ export const Spacing = {
   /** @deprecated */
   four: 24,
   /** @deprecated */
-  five: 40,
+  five: 32,
   /** @deprecated */
-  six: 40,
+  six: 32,
 } as const;
 
-/** One corner radius, 10, for every box. `pill` is only for capsules and circles (chips, avatars, dots). */
+/** 12 for things you press or type in, 16 for cards, 24 for sheets and headers. `pill` is only for capsules and circles (chips, avatars, dots). */
 export const Radius = {
-  control: 10,
-  card: 10,
-  sheet: 10,
+  control: 12,
+  card: 16,
+  sheet: 24,
   pill: 999,
 } as const;
 
 /**
- * Cards are ruled, not lifted: a 1px line in both themes, like a ledger's ruling. Only things that float over
- * the page (raised buttons, sheets) keep a soft neutral shadow. Consume via `elevation(scheme, 'card')`.
+ * Cards lift off the ground on a soft shadow; in dark mode, where a shadow can't show, a 1px line does it. Consume via `elevation(scheme, 'card')`.
  */
 export function elevation(scheme: 'light' | 'dark', level: 'card' | 'raised' | 'sheet') {
-  if (level === 'card') return { borderWidth: 1, borderColor: Colors[scheme].line };
+  if (level === 'card') {
+    return scheme === 'dark'
+      ? { borderWidth: 1, borderColor: Colors.dark.line }
+      : { boxShadow: '0px 1px 2px rgba(20,28,40,0.06), 0px 8px 24px rgba(20,28,40,0.07)' };
+  }
   if (scheme === 'dark') {
     return {
       boxShadow: level === 'sheet' ? '0px -4px 24px rgba(0,0,0,0.5)' : '0px 4px 12px rgba(0,0,0,0.4)',
     };
   }
   return {
-    boxShadow: level === 'sheet' ? '0px -4px 24px rgba(26,34,48,0.12)' : '0px 4px 12px rgba(26,34,48,0.16)',
+    boxShadow: level === 'sheet' ? '0px -4px 24px rgba(20,28,40,0.12)' : '0px 4px 12px rgba(20,28,40,0.16)',
   };
 }
 
@@ -210,8 +223,8 @@ export const Size = {
   row: 64,
   rowSingle: 56,
   header: 56,
-  tabBar: 64,
-  tabCentre: 46,
+  tabBar: 72,
+  tabCentre: 48,
   fab: 56,
   gutter: 44,
 } as const;

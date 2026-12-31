@@ -1,6 +1,8 @@
+/** @jsxImportSource nativewind */
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNetworkState } from 'expo-network';
 import * as Clipboard from 'expo-clipboard';
@@ -9,27 +11,23 @@ import * as Haptics from 'expo-haptics';
 
 import { categoryIcon } from '@/components/stock-item-row';
 import { useResolvedBatch } from '@/components/ui/batch-resolver';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Header } from '@/components/ui/header';
-import { Icon, IconTile, type IconName } from '@/components/ui/icon';
-import { Screen } from '@/components/ui/screen';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import type { IconName } from '@/components/ui/icon';
+import { Divider, HeroButton, ListCard, Page, RowIcon, SectionHead, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AppText } from '@/components/ui/text';
-import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetAllPages, useGetData, type Paginated } from '@/lib/api';
 import { formatRelative } from '@/lib/format';
 import { codeTail, houseSupplies, unitActions, type HouseSupply } from '@/lib/house-stock';
+import { goBack } from '@/lib/nav';
 import { scanErrorMessage } from '@/lib/scan';
 import { unitUseBody } from '@/lib/scan-actions';
 import { formatStock, type StockRow } from '@/lib/stock-summary';
 import type { House, Item, StockUnit } from '@/lib/types';
+import { ask } from '@/lib/ask';
 
 const PREVIEW = 5;
-
-type Tint = 'tintBlue' | 'tintGreen' | 'tintAmber' | 'surfaceAlt';
-type Tone = 'info' | 'success' | 'warning' | 'muted';
 
 /** Sealed units waiting in the house, and opened ones being used. */
 export type UnitSection = 'sealed' | 'in-use';
@@ -40,8 +38,6 @@ const SECTIONS = {
     title: 'Sealed',
     slug: 'allocated-stocks',
     icon: 'package' as IconName,
-    tint: 'tintBlue' as Tint,
-    tone: 'info' as Tone,
     since: 'in since',
     empty: { title: 'Nothing sealed here.', body: 'Units moved into this house wait here until someone opens one.' },
   },
@@ -50,8 +46,6 @@ const SECTIONS = {
     title: 'In use',
     slug: 'in-use-stocks',
     icon: 'play-circle' as IconName,
-    tint: 'tintGreen' as Tint,
-    tone: 'success' as Tone,
     since: 'here since',
     empty: { title: 'Nothing open right now.', body: 'Start using a sealed unit and it shows up here.' },
   },
@@ -106,7 +100,7 @@ function useUnitAction(houseId: string) {
     } catch (err) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       const message = err instanceof ApiError ? scanErrorMessage(err.status, err.message) : 'Something went wrong.';
-      Alert.alert(action === 'start' ? "Couldn't start it" : "Couldn't record it", message);
+      ask(action === 'start' ? "Couldn't start it" : "Couldn't record it", message);
     } finally {
       setBusy(null);
     }
@@ -117,55 +111,13 @@ function useUnitAction(houseId: string) {
     if (action === 'start') return void send(unit, 'start');
     // Finishing logs what was left as used and can't be taken back from the phone: ask first.
     const name = unit.purchase_item?.item.name ?? 'this unit';
-    Alert.alert(`${name} ${codeTail(unit.id)} consumed?`, 'What was left in it is recorded as used in this house.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Consumed', style: 'destructive', onPress: () => void send(unit, 'finish') },
+    ask(`${name} ${codeTail(unit.id)} all used up?`, 'What was left in it is recorded as used in this house.', [
+      { text: 'Go back', style: 'cancel' },
+      { text: 'Yes, used up', style: 'destructive', onPress: () => void send(unit, 'finish') },
     ]);
   };
 
   return { run, busy };
-}
-
-/** A card's own header: what the section is, how many, and the way into the full list. */
-export function SectionHead({
-  title,
-  icon,
-  tint,
-  tone,
-  count,
-  onSeeAll,
-}: {
-  title: string;
-  icon: IconName;
-  tint: Tint;
-  tone: Tone;
-  /** Left out where the total isn't known (a preview of a long history). */
-  count?: number;
-  onSeeAll?: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={styles.head}>
-      <IconTile name={icon} tint={tint} color={tone} size={32} />
-      <AppText variant="bodyStrong">{title}</AppText>
-      {count !== undefined ? (
-        <View style={[styles.count, { backgroundColor: theme[tint] }]}>
-          <AppText variant="data" color={tone}>
-            {count}
-          </AppText>
-        </View>
-      ) : null}
-      <View style={styles.flex} />
-      {onSeeAll ? (
-        <Pressable onPress={onSeeAll} accessibilityRole="link" hitSlop={12} style={styles.seeAll}>
-          <AppText variant="label" color="primary">
-            See all
-          </AppText>
-          <Icon name="chevron-right" size={16} color="primary" />
-        </Pressable>
-      ) : null}
-    </View>
-  );
 }
 
 type Segment = {
@@ -180,46 +132,42 @@ type Segment = {
   done?: boolean;
 };
 
-/** One slim bar of equal segments under a row. Quieter than separate buttons, and it stays on one line
- *  at large system font sizes (labels shrink a little rather than wrap). */
+/** Equal buttons on one line under a row. Labels shrink a little rather than wrap at large font sizes. */
 function ActionBar({ segments }: { segments: Segment[] }) {
   const theme = useTheme();
   return (
-    <View style={[styles.bar, { borderColor: theme.line }]}>
-      {segments.map((s, i) => {
-        const off = s.disabled || s.loading;
-        const color: ThemeColor = s.done ? 'success' : s.main ? 'primary' : 'ink';
+    <View className="flex-row gap-2">
+      {segments.map((s) => {
+        const off = !!(s.disabled || s.loading);
+        const color = s.done ? theme.success : s.main ? theme.primary : theme.ink;
         return (
           <Pressable
             key={s.key}
             onPress={s.onPress}
             disabled={off}
+            hitSlop={{ top: 4, bottom: 4 }}
             accessibilityRole="button"
             accessibilityLabel={s.label}
-            accessibilityState={{ disabled: !!off }}
-            style={({ pressed }) => [
-              styles.segment,
-              i > 0 && { borderLeftWidth: 1, borderLeftColor: theme.line },
-              s.main && { backgroundColor: theme.primarySoft },
-              pressed && { backgroundColor: theme.surfaceAlt },
-              s.disabled && styles.disabled,
-            ]}
+            accessibilityState={{ disabled: off }}
+            className={`flex-1 flex-row items-center justify-center gap-2 rounded-control px-2 active:opacity-60 ${
+              s.main ? 'bg-primary/10' : 'border border-line'
+            } ${s.disabled ? 'opacity-40' : ''}`}
+            style={{ height: 40 }}
           >
             {s.loading ? (
               <ActivityIndicator size="small" color={theme.primary} />
             ) : (
-              <Icon name={s.done ? 'check' : s.icon} size={16} color={color} />
+              <Feather name={s.done ? 'check' : s.icon} size={16} color={color} />
             )}
-            <AppText
-              variant="label"
-              color={color}
+            <Text
+              className="shrink font-body-medium text-caption"
+              style={{ color }}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.75}
-              style={styles.segmentLabel}
             >
               {s.label}
-            </AppText>
+            </Text>
           </Pressable>
         );
       })}
@@ -234,14 +182,15 @@ function UnitRow({
   houseId,
   offline,
   action,
+  last,
 }: {
   unit: StockUnit;
   section: UnitSection;
   houseId: string;
   offline: boolean;
   action: ReturnType<typeof useUnitAction>;
+  last: boolean;
 }) {
-  const theme = useTheme();
   const cfg = SECTIONS[section];
   const [copied, setCopied] = useState(false);
   const item = unit.purchase_item?.item;
@@ -282,70 +231,79 @@ function UnitRow({
   segments.push({ key: 'copy', label: copied ? 'Copied' : 'Copy', icon: 'copy', onPress: () => void copy(), done: copied });
 
   return (
-    <View style={[styles.row, { borderTopColor: theme.line }]}>
-      <View style={styles.rowHead}>
-        <IconTile name={item ? categoryIcon(item.category) : cfg.icon} tint={cfg.tint} color={cfg.tone} size={32} />
-        <View style={styles.flex}>
-          <AppText variant="bodyStrong" numberOfLines={1}>
-            {item?.name ?? 'Unit'}
-          </AppText>
-          <AppText variant="caption" color="muted" numberOfLines={1}>
-            <AppText variant="data" color="muted">
-              {codeTail(unit.id)}
-            </AppText>
-            {arrived ? `  ·  ${cfg.since} ${formatRelative(arrived)}` : ''}
-          </AppText>
+    <>
+      <View className="gap-4 p-4">
+        <View className="flex-row items-center gap-4">
+          <RowIcon icon={item ? categoryIcon(item.category) : cfg.icon} />
+          <View className="flex-1">
+            <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
+              {item?.name ?? 'Unit'}
+            </Text>
+            <Text className="font-body text-caption text-muted" numberOfLines={1}>
+              {[codeTail(unit.id), arrived ? `${cfg.since} ${formatRelative(arrived)}` : null].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
         </View>
+        <ActionBar segments={segments} />
       </View>
-      <ActionBar segments={segments} />
-    </View>
+      {last ? null : <Divider />}
+    </>
   );
 }
 
 /** A supply without codes: how much this house holds, and a way to log what it used. */
-function SupplyRow({ supply, houseId }: { supply: HouseSupply; houseId: string }) {
+function SupplyRow({ supply, houseId, last }: { supply: HouseSupply; houseId: string; last: boolean }) {
   const theme = useTheme();
   return (
-    <View style={[styles.row, styles.rowHead, { borderTopColor: theme.line }]}>
-      <IconTile name={categoryIcon(supply.item.category)} tint="tintAmber" color="warning" size={32} />
-      <View style={styles.flex}>
-        <AppText variant="bodyStrong" numberOfLines={1}>
-          {supply.item.name}
-        </AppText>
-        <AppText variant="caption" color="muted" numberOfLines={1}>
-          <AppText variant="data" color="ink">
-            {formatStock(supply.balance, supply.item)}
-          </AppText>
-          {' in this house'}
-        </AppText>
+    <>
+      <View className="flex-row items-center gap-4 p-4">
+        <RowIcon icon={categoryIcon(supply.item.category)} />
+        <View className="flex-1">
+          <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
+            {supply.item.name}
+          </Text>
+          <Text className="font-body text-caption text-muted" numberOfLines={1}>
+            {formatStock(supply.balance, supply.item)} in this house
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => router.push(`/use-supplies?house_id=${houseId}&item_id=${supply.item.id}` as Href)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Log ${supply.item.name} consumed`}
+          className="flex-row items-center gap-2 rounded-control bg-primary/10 px-4 active:opacity-60"
+          style={{ height: 40 }}
+        >
+          <Feather name="edit-3" size={16} color={theme.primary} />
+          <Text className="font-body-medium text-caption text-primary" numberOfLines={1}>
+            Consumed
+          </Text>
+        </Pressable>
       </View>
-      <Pressable
-        onPress={() => router.push(`/use-supplies?house_id=${houseId}&item_id=${supply.item.id}` as Href)}
-        accessibilityRole="button"
-        accessibilityLabel={`Log ${supply.item.name} consumed`}
-        style={({ pressed }) => [
-          styles.tonal,
-          { backgroundColor: theme.primarySoft },
-          pressed && { transform: [{ scale: 0.97 }] },
-        ]}
-      >
-        <Icon name="edit-3" size={16} color="primary" />
-        <AppText variant="label" color="primary" numberOfLines={1}>
-          Consumed
-        </AppText>
-      </Pressable>
-    </View>
+      {last ? null : <Divider />}
+    </>
   );
 }
 
 function OfflineNote() {
+  const theme = useTheme();
   return (
-    <View style={styles.offline}>
-      <Icon name="wifi-off" size={14} color="muted" />
-      <AppText variant="caption" color="muted">
-        Starting and finishing needs a connection.
-      </AppText>
+    <View className="mt-2 flex-row items-center gap-2 px-4">
+      <Feather name="wifi-off" size={16} color={theme.muted} />
+      <Text className="flex-1 font-body text-caption text-muted">Starting and finishing needs a connection.</Text>
     </View>
+  );
+}
+
+function LoadingRows() {
+  return (
+    <StateCard>
+      <View className="gap-6 p-4">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} height={48} />
+        ))}
+      </View>
+    </StateCard>
   );
 }
 
@@ -361,25 +319,29 @@ export function HouseUnitsCard({ houseId, section }: { houseId: string; section:
   const total = q.data?.total ?? units.length;
 
   return (
-    <Card rows style={styles.card}>
+    <>
       <SectionHead
         title={cfg.title}
-        icon={cfg.icon}
-        tint={cfg.tint}
-        tone={cfg.tone}
-        count={total}
+        note={String(total)}
         // Sealed always links through: its page also holds the move-in history.
-        onSeeAll={
-          total > units.length || section === 'sealed'
-            ? () => router.push(`/houses/${houseId}/${cfg.slug}` as Href)
-            : undefined
-        }
+        action={total > units.length || section === 'sealed' ? 'See all' : undefined}
+        onAction={() => router.push(`/houses/${houseId}/${cfg.slug}` as Href)}
       />
-      {units.map((unit) => (
-        <UnitRow key={unit.id} unit={unit} section={section} houseId={houseId} offline={offline} action={action} />
-      ))}
+      <ListCard>
+        {units.map((unit, i) => (
+          <UnitRow
+            key={unit.id}
+            unit={unit}
+            section={section}
+            houseId={houseId}
+            offline={offline}
+            action={action}
+            last={i === units.length - 1}
+          />
+        ))}
+      </ListCard>
       {offline ? <OfflineNote /> : null}
-    </Card>
+    </>
   );
 }
 
@@ -390,21 +352,19 @@ export function HouseSuppliesCard({ houseId }: { houseId: string }) {
   const shown = supplies.slice(0, PREVIEW);
 
   return (
-    <Card rows style={styles.card}>
+    <>
       <SectionHead
         title="Feed & supplies"
-        icon="package"
-        tint="tintAmber"
-        tone="warning"
-        count={supplies.length}
-        onSeeAll={
-          supplies.length > shown.length ? () => router.push(`/houses/${houseId}/bulk-stocks` as Href) : undefined
-        }
+        note={String(supplies.length)}
+        action={supplies.length > shown.length ? 'See all' : undefined}
+        onAction={() => router.push(`/houses/${houseId}/bulk-stocks` as Href)}
       />
-      {shown.map((supply) => (
-        <SupplyRow key={supply.item.id} supply={supply} houseId={houseId} />
-      ))}
-    </Card>
+      <ListCard>
+        {shown.map((supply, i) => (
+          <SupplyRow key={supply.item.id} supply={supply} houseId={houseId} last={i === shown.length - 1} />
+        ))}
+      </ListCard>
+    </>
   );
 }
 
@@ -414,7 +374,6 @@ const MAX = 100; // the server caps a page at 100
 export function HouseUnitsScreen({ section }: { section: UnitSection }) {
   const cfg = SECTIONS[section];
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [refreshing, setRefreshing] = useState(false);
   const houseQ = useGetData<House>(`/houses/${id}`, ['houses', id]);
   const q = useHouseUnits(id, section, MAX);
   const action = useUnitAction(id);
@@ -422,101 +381,90 @@ export function HouseUnitsScreen({ section }: { section: UnitSection }) {
   const units = q.data?.results ?? [];
   const total = q.data?.total ?? 0;
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await Promise.allSettled([houseQ.refetch(), q.refetch()]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () => Promise.allSettled([houseQ.refetch(), q.refetch()]);
 
   return (
-    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}>
-      <Header
-        title={section === 'sealed' ? 'Sealed stock' : 'In use'}
-        eyebrow={houseQ.data?.name}
-        leading="back"
-        // The move-in history used to be this page; it stays one tap away.
-        action={
-          section === 'sealed'
-            ? {
-                icon: 'clock',
-                label: 'Move-in history',
-                onPress: () => router.push(`/houses/${id}/allocation-history` as Href),
-              }
-            : undefined
-        }
-      />
-
+    <Page
+      hero={
+        <HeroTitle
+          title={section === 'sealed' ? 'Sealed stock' : 'In use'}
+          subtitle={houseQ.data?.name}
+          leading="back"
+          onLeave={goBack}
+          // The move-in history used to be this page; it stays one tap away.
+          action={
+            section === 'sealed' ? (
+              <HeroButton
+                icon="clock"
+                label="Move-in history"
+                onPress={() => router.push(`/houses/${id}/allocation-history` as Href)}
+              />
+            ) : undefined
+          }
+        />
+      }
+      onRefresh={refresh}
+    >
       {q.isPending ? (
-        <Skeleton height={220} />
+        <LoadingRows />
       ) : q.isError && !q.data ? (
-        <Card>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load this."
-            action={{ label: 'Retry', onPress: () => void q.refetch() }}
-          />
-        </Card>
+        <StateCard>
+          <LoadFailed what="this stock" onRetry={() => void q.refetch()} />
+        </StateCard>
       ) : units.length === 0 ? (
-        <Card>
+        <StateCard>
           <EmptyState compact icon={cfg.icon} tint="surfaceAlt" title={cfg.empty.title} body={cfg.empty.body} />
-        </Card>
+        </StateCard>
       ) : (
-        <Card rows style={styles.card}>
-          <SectionHead title={cfg.title} icon={cfg.icon} tint={cfg.tint} tone={cfg.tone} count={total} />
-          {units.map((unit) => (
-            <UnitRow key={unit.id} unit={unit} section={section} houseId={id} offline={offline} action={action} />
-          ))}
+        <>
+          <SectionHead title={cfg.title} note={String(total)} />
+          <ListCard>
+            {units.map((unit, i) => (
+              <UnitRow
+                key={unit.id}
+                unit={unit}
+                section={section}
+                houseId={id}
+                offline={offline}
+                action={action}
+                last={i === units.length - 1}
+              />
+            ))}
+          </ListCard>
           {offline ? <OfflineNote /> : null}
           {total > units.length ? (
-            <AppText variant="caption" color="muted" style={styles.more}>
+            <Text className="mt-4 text-center font-body text-caption text-muted">
               Showing the first {units.length} of {total}.
-            </AppText>
+            </Text>
           ) : null}
-        </Card>
+        </>
       )}
-    </Screen>
+    </Page>
   );
 }
 
 /** houses/:id/bulk-stocks: every uncoded supply this house holds. */
 export function BulkStockScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [refreshing, setRefreshing] = useState(false);
   const houseQ = useGetData<House>(`/houses/${id}`, ['houses', id]);
   const q = useHouseSupplies(id);
   const supplies = q.supplies ?? [];
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await Promise.allSettled([houseQ.refetch(), q.refetch()]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () => Promise.allSettled([houseQ.refetch(), q.refetch()]);
 
   return (
-    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}>
-      <Header title="Feed & supplies" eyebrow={houseQ.data?.name} leading="back" />
-      {q.isPending ? (
-        <Skeleton height={220} />
-      ) : q.isError ? (
-        <Card>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load this."
-            action={{ label: 'Retry', onPress: () => void q.refetch() }}
-          />
-        </Card>
+    <Page
+      hero={<HeroTitle title="Feed & supplies" subtitle={houseQ.data?.name} leading="back" onLeave={goBack} />}
+      onRefresh={refresh}
+    >
+      {q.isError ? (
+        <StateCard>
+          <LoadFailed what="this stock" onRetry={() => void q.refetch()} />
+        </StateCard>
+      ) : q.isPending ? (
+        <LoadingRows />
       ) : supplies.length === 0 ? (
-        <Card>
+        <StateCard>
           <EmptyState
             compact
             icon="package"
@@ -524,59 +472,17 @@ export function BulkStockScreen() {
             title="No feed or supplies in this house."
             body="Feed and other uncoded supplies show up here once they're moved into the house."
           />
-        </Card>
+        </StateCard>
       ) : (
-        <Card rows style={styles.card}>
-          <SectionHead title="Feed & supplies" icon="package" tint="tintAmber" tone="warning" count={supplies.length} />
-          {supplies.map((supply) => (
-            <SupplyRow key={supply.item.id} supply={supply} houseId={id} />
-          ))}
-        </Card>
+        <>
+          <SectionHead title="In this house" note={String(supplies.length)} />
+          <ListCard>
+            {supplies.map((supply, i) => (
+              <SupplyRow key={supply.item.id} supply={supply} houseId={id} last={i === supplies.length - 1} />
+            ))}
+          </ListCard>
+        </>
       )}
-    </Screen>
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { marginTop: Spacing.lg },
-  head: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    // The card already pads its rows top and bottom.
-    paddingBottom: Spacing.md,
-  },
-  count: { minWidth: 26, paddingHorizontal: Spacing.sm, borderRadius: Radius.pill, alignItems: 'center' },
-  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  row: { paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md, gap: Spacing.sm, borderTopWidth: 1 },
-  rowHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  bar: { flexDirection: 'row', height: 40, borderWidth: 1, borderRadius: Radius.control, overflow: 'hidden' },
-  segment: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.xs,
-  },
-  segmentLabel: { flexShrink: 1 },
-  disabled: { opacity: 0.4 },
-  tonal: {
-    height: 36,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.md,
-    borderRadius: Radius.pill,
-  },
-  offline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
-  },
-  more: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.md },
-});

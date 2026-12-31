@@ -76,7 +76,7 @@ export function DueField({ value, onChange, error }: DueFieldProps) {
         accessibilityLabel={`Due ${dueLabel(iso, new Date())} at ${formatTime(iso)}. Change`}
         style={({ pressed }) => [
           styles.field,
-          { backgroundColor: pressed ? theme.surface : theme.surfaceAlt, borderColor: error ? theme.critical : theme.line },
+          { backgroundColor: pressed ? theme.surfaceAlt : theme.field, borderColor: error ? theme.critical : theme.line },
         ]}
       >
         <AppText variant="body" style={styles.flex}>

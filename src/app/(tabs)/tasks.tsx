@@ -1,36 +1,28 @@
-import { useState } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
+/** @jsxImportSource nativewind */
+import { Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 
-import { EmptyState } from '@/components/ui/empty-state';
-import { Card } from '@/components/ui/card';
-import { Header } from '@/components/ui/header';
-import { LedgerRow } from '@/components/ui/ledger-row';
-import { Screen } from '@/components/ui/screen';
+import { TaskRow } from '@/components/task-row';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { Glass } from '@/components/ui/glass';
+import { HeroFigure, ListCard, Page, SectionHead } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { StatusPill } from '@/components/ui/status-pill';
 import { SyncBanner } from '@/components/ui/sync-banner';
-import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { useGetData, type Paginated } from '@/lib/api';
-import { houseToken } from '@/lib/farm';
 import { formatTime } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { dueLabel, groupTasks, taskHref } from '@/lib/tasks-view';
 import type { TaskAssignment } from '@/lib/types';
 import { useNow } from '@/lib/use-now';
 
-const REFRESH_TIMEOUT_MS = 6000;
 const DONE_SHOWN = 20;
 
 /** docs/navigation-redesign-design.md Phase 3 — all of my tasks: overdue, today, later, and recently done. */
 export default function MyTasksScreen() {
-  const theme = useTheme();
   const { employee, signedIn } = useSession();
   // Held in state (new Date() during render is impure) and refreshed on pull-down.
   const [now, setNow] = useNow();
-  const [refreshing, setRefreshing] = useState(false);
 
   // Two queries: the server lists oldest-due first, so one mixed page of old Done rows could push
   // upcoming pending tasks off it. Done is a best-effort recent list (ceiling: the first 100 by due date).
@@ -45,7 +37,6 @@ export default function MyTasksScreen() {
     ['task-assignments', 'mine', 'done', employee?.id ?? 'none'],
     { enabled: !!employee },
   );
-  const q = pendingQ;
 
   // After logout the session clears before the route unmounts; render nothing rather than flash.
   if (!signedIn) return null;
@@ -53,99 +44,92 @@ export default function MyTasksScreen() {
   const groups = groupTasks([...(pendingQ.data?.results ?? []), ...(doneQ.data?.results ?? [])], now);
   const total = groups.overdue.length + groups.today.length + groups.later.length + groups.done.length;
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      setNow(new Date());
-      // Offline, refetches are paused and never settle: don't wait for them forever.
-      await Promise.race([Promise.allSettled([pendingQ.refetch(), doneQ.refetch()]), new Promise((resolve) => setTimeout(resolve, REFRESH_TIMEOUT_MS))]);
-    } finally {
-      setRefreshing(false);
-    }
+  const refresh = () => {
+    setNow(new Date());
+    return Promise.allSettled([pendingQ.refetch(), doneQ.refetch()]);
   };
 
-  const section = (
-    title: string,
-    tasks: TaskAssignment[],
-    kind: 'overdue' | 'pending' | 'done',
-  ) =>
+  // Until the first answer a count is unknown, not zero.
+  const count = (tasks: TaskAssignment[]) => (pendingQ.data ? String(tasks.length) : '–');
+
+  const hero = (
+    <>
+      <Text className="font-body text-caption text-onHero">
+        {now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+      </Text>
+      <Text className="font-heading text-title text-onHero">My tasks</Text>
+      <Glass tone="hero" style={{ marginTop: Spacing.xl }}>
+        <View className="flex-row">
+          <HeroFigure value={count(groups.overdue)} label="Overdue" />
+          <View className="my-4 w-px bg-onHero/30" />
+          <HeroFigure value={count(groups.today)} label="Due today" />
+          <View className="my-4 w-px bg-onHero/30" />
+          <HeroFigure value={count(groups.later)} label="Later" />
+        </View>
+      </Glass>
+    </>
+  );
+
+  const section = (title: string, tasks: TaskAssignment[], state: 'overdue' | 'open' | 'done') =>
     tasks.length === 0 ? null : (
-      <Card rows eyebrow={title} note={String(tasks.length)} style={styles.card}>
-        {tasks.map((task, i) => (
-          <LedgerRow
-            key={task.id}
-            gutter={houseToken(task.house?.number)}
-            last={i === tasks.length - 1}
-            onPress={() => router.push((kind === 'done' ? `/tasks/${task.id}` : taskHref(task)) as Href)}
-          >
-            <View style={styles.rowTop}>
-              <AppText variant="bodyStrong" style={styles.flex} numberOfLines={2}>
-                {task.title}
-              </AppText>
-              {kind === 'overdue' ? <StatusPill status="OVERDUE" /> : null}
-              {kind === 'done' ? <StatusPill status="DONE" /> : null}
-            </View>
-            <AppText variant="caption" color={kind === 'overdue' ? 'critical' : 'muted'}>
-              {kind === 'done'
-                ? dueLabel(task.completed_at ?? task.due_at, now)
-                : `${dueLabel(task.due_at, now)} · ${formatTime(task.due_at)}`}
-              {task.location_note ? ` · ${task.location_note}` : ''}
-            </AppText>
-          </LedgerRow>
-        ))}
-      </Card>
+      <>
+        <SectionHead title={title} note={String(tasks.length)} />
+        <ListCard>
+          {tasks.map((task, i) => {
+            const at = state === 'done' ? (task.completed_at ?? task.due_at) : task.due_at;
+            const day = dueLabel(at, now);
+            return (
+              <TaskRow
+                key={task.id}
+                task={task}
+                state={state}
+                // An unreadable due date has no day; say so instead of "NaN:NaN".
+                when={day ? formatTime(at) : 'No time'}
+                // The Today section already says the day; elsewhere it matters.
+                note={state === 'open' && day === 'Today' ? undefined : day || undefined}
+                onPress={() => router.push((state === 'done' ? `/tasks/${task.id}` : taskHref(task)) as Href)}
+                last={i === tasks.length - 1}
+              />
+            );
+          })}
+        </ListCard>
+      </>
     );
 
   return (
-    <Screen
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
-      }
-    >
-      <Header title="My tasks" />
+    <Page hero={hero} onRefresh={refresh}>
       <SyncBanner />
 
-      {q.isPending && !q.data ? (
-        <View style={styles.skeletons}>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} height={72} />
-          ))}
-        </View>
-      ) : q.isError && !q.data ? (
-        <Card style={styles.card}>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load your tasks."
-            action={{ label: 'Retry', onPress: () => void Promise.all([pendingQ.refetch(), doneQ.refetch()]) }}
-          />
-        </Card>
-      ) : total === 0 ? (
-        <Card style={styles.card}>
-          <EmptyState
-            compact
-            icon="check-circle"
-            tint="tintGreen"
-            title="No tasks assigned to you."
-            body="New tasks from your manager show up here."
-          />
-        </Card>
-      ) : (
+      {pendingQ.data && total > 0 ? (
         <>
           {section('Overdue', groups.overdue, 'overdue')}
-          {section('Today', groups.today, 'pending')}
-          {section('Later', groups.later, 'pending')}
+          {section('Today', groups.today, 'open')}
+          {section('Later', groups.later, 'open')}
           {section('Done', groups.done.slice(0, DONE_SHOWN), 'done')}
         </>
+      ) : (
+        <View className="mt-6">
+          <ListCard>
+            {pendingQ.isError && !pendingQ.data ? (
+              <LoadFailed what="your tasks" onRetry={() => void refresh()} />
+            ) : !pendingQ.data ? (
+              <View className="gap-6 p-4">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} height={40} />
+                ))}
+              </View>
+            ) : (
+              <EmptyState
+                compact
+                icon="check-circle"
+                tint="tintGreen"
+                title="No tasks assigned to you."
+                body="New tasks from your manager show up here."
+              />
+            )}
+          </ListCard>
+        </View>
       )}
-    </Screen>
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { marginTop: Spacing.md },
-  skeletons: { gap: Spacing.md, marginTop: Spacing.md },
-  rowTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-});

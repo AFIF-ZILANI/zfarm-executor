@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.card,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    marginTop: Spacing.xs,
+    marginTop: Spacing.md,
   },
   flex: { flex: 1 },
   trailing: { minWidth: 20, alignItems: 'flex-end' },

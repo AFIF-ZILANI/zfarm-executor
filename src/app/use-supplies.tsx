@@ -8,17 +8,22 @@ import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
 import { BatchResolver, useResolvedBatch } from '@/components/ui/batch-resolver';
 import { PickerField } from '@/components/ui/picker-field';
 import { useHouseSupplies } from '@/components/house-stock';
+import { StockChange, changeRow } from '@/components/stock-change';
+import { Button } from '@/components/ui/button';
 import { NumberField } from '@/components/ui/number-field';
 import { PillSelect } from '@/components/ui/pill-select';
 import { TextField } from '@/components/ui/text-field';
 import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
+import { ask } from '@/lib/ask';
+import { isTooMuch } from '@/lib/move-stock';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
-import { bagSize, formatBalance, formatStock, usableUnits } from '@/lib/stock-summary';
+import { useSave } from '@/lib/use-save';
+import { allOf, bagSize, formatBalance, formatStock, usableUnits } from '@/lib/stock-summary';
 import type { HouseSupply } from '@/lib/house-stock';
 import { humanise } from '@/lib/profile-format';
-import { goBack } from '@/lib/nav';
 
 /**
  * "Use supplies": feed, husk and any other item without QR codes, used up in a house. One POST /consumptions
@@ -36,7 +41,7 @@ export default function UseSuppliesScreen() {
   const [unitCode, setUnitCode] = useState<string | null>(null);
   const [quantity, setQuantity] = useState('');
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { balance } = useResolvedBatch(house?.id);
   // Only what this house holds: items without codes, moved in, not chicks. Same queries as the house page.
@@ -52,72 +57,101 @@ export default function UseSuppliesScreen() {
   const unit = units.find((u) => u.unit === unitCode) ?? units.find((u) => u.unit === 'BAG') ?? units[0] ?? null;
   const unitText = (code: string | undefined) => (code ? humanise(code).toLowerCase() : '');
   const baseText = unitText(item?.unit);
-  // Feed (anything kept in bags) reads "X Bag Y kg"; everything else as a number and its unit.
-  const bagged = !!item && bagSize(item) > 0;
   const stock = (n: number): string => (item ? formatStock(n, item) : `${formatBalance(n)} ${baseText}`);
 
   const onHand = supply?.balance ?? null;
   const quantityNum = Number(quantity);
   const baseQty = quantityNum * (unit?.factor ?? 1);
-  // The server refuses more than the house holds, so catch it here rather than as a failed sync.
-  const overStock = onHand !== null && baseQty > onHand;
-  const isValid = !!house && !!item && quantityNum > 0 && !overStock;
+  const tooMuch = isTooMuch(baseQty, onHand);
+  const { shown, attempt, check } = useProblems({
+    house: house ? undefined : 'Pick the house.',
+    item: item ? undefined : 'Pick what was used.',
+    quantity: !(baseQty > 0) ? 'Enter how much was used.' : tooMuch ? `This house only has ${stock(onHand ?? 0)}.` : undefined,
+  });
+  const quantityError = shown.quantity ?? (tooMuch ? `This house only has ${stock(onHand ?? 0)}.` : undefined);
 
-  const handleSubmit = async () => {
+  // The amount in the words it was entered in; feed always reads in bags.
+  const amount = item && bagSize(item) > 0 ? stock(baseQty) : `${formatBalance(quantityNum)} ${unit?.name ?? ''}`.trim();
+  /** The house, with `used` (in the base unit) gone from it. */
+  const changes = (used: number | null) =>
+    house && onHand !== null
+      ? [changeRow({ name: house.name, type: 'HOUSE', now: onHand, delta: used && -used, format: stock })]
+      : null;
+  const rows = changes(baseQty > 0 && !tooMuch ? baseQty : null);
+
+  const send = async (entered: string, unitUsed: string) => {
     if (!house || !item || !employee) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Saving…', 'Saved', () =>
+      submit({
         endpoint: '/consumptions',
         body: {
           house_id: house.id,
           item_id: item.id,
-          quantity: quantityNum,
-          unit: unit?.unit ?? item.unit,
+          quantity: Number(entered),
+          unit: unitUsed,
           date: new Date().toISOString(),
           ...(balance && { batch_id: balance.batch_id }),
           ...(note.trim() && { note: note.trim() }),
         },
         taskId: params.task_id,
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
+  };
+
+  const confirm = (what: string, entered: string, unitUsed: string, base: number) =>
+    ask(
+      `Use ${what}?`,
+      item?.name,
+      [
+        { text: 'Yes, it was used', onPress: () => void send(entered, unitUsed) },
+        { text: 'Go back', style: 'cancel' },
+      ],
+      <StockChange rows={changes(base) ?? []} />,
+    );
+
+  const review = () => {
+    if (check() && unit) confirm(amount, quantity, unit.unit, baseQty);
+  };
+
+  // One tap when the house used up everything it had.
+  const useAll = () => {
+    if (!onHand || !item || !unit) return;
+    const all = allOf(onHand, item, unit);
+    setUnitCode(all.unit);
+    setQuantity(all.quantity);
+    confirm(stock(onHand), all.quantity, all.unit, onHand);
   };
 
   return (
     <FormScreen
       title="Use supplies"
-      hint="Feed, husk and other items without QR codes, used in a house. It comes off that house's stock."
+      attempt={attempt}
       dirty={!!picked || !!quantity || !!note}
       submit={{
-        // The amount as typed, in the unit picked, no item name: "Use 3 Bag", "Use 20 Kg". Same as Move supplies.
-        label: quantityNum > 0 && item ? `Use ${quantity} ${unit?.name ?? ''}`.trim() : 'Use supplies',
-        onPress: handleSubmit,
-        disabled: !isValid,
-        reason: !house ? 'Pick a house first.' : !item ? 'Pick an item.' : !(quantityNum > 0) ? 'Enter the quantity.' : undefined,
-        loading: submitting,
+        label: quantityNum > 0 && item ? `Use ${amount}` : 'Use supplies',
+        onPress: review,
+        saving,
       }}
     >
       <FormCard>
-        <HousePicker value={house} onChange={setHouse} />
+        <HousePicker value={house} onChange={setHouse} error={shown.house} />
         <BatchResolver houseId={house?.id} />
       </FormCard>
 
-      <FormCard title="What, how much">
+      <FormCard title="What was used">
         <PickerField
           label="Item"
           value={supply}
           options={supplies}
           getKey={(s) => s.item.id}
           getLabel={(s) => s.item.name}
-          getSubLabel={(s) => `${formatStock(s.balance, s.item)} in this house`}
+          getSubLabel={(s) => formatStock(s.balance, s.item)}
           onChange={(s) => {
             if (!house) return;
             setPicked({ houseId: house.id, itemId: s.item.id });
             setUnitCode(null);
           }}
+          error={shown.item}
           disabled={!house}
           loading={!!house && houseStock.isPending}
           onRetry={house && houseStock.isError ? () => void houseStock.refetch() : undefined}
@@ -133,7 +167,7 @@ export default function UseSuppliesScreen() {
             <PillSelect
               options={units.map((u) => ({
                 value: u.unit,
-                label: u.factor === 1 ? u.name : `${u.name} · ${formatBalance(u.factor)} ${baseText}`,
+                label: u.factor === 1 ? u.name : `${u.name} (${formatBalance(u.factor)} ${baseText})`,
               }))}
               value={unit?.unit ?? null}
               onChange={setUnitCode}
@@ -141,26 +175,25 @@ export default function UseSuppliesScreen() {
           </View>
         ) : null}
 
-        {/* No steppers: quantities are typed, not nudged, and a stepper on a decimal field is a mis-tap generator. */}
         <NumberField
           label="Quantity"
           value={quantity}
           onChangeText={setQuantity}
           unit={unit?.name}
+          steppers
           autoFocus={!!params.house_id && !!params.item_id}
-          warn={overStock}
-          helper={
-            onHand === null
-              ? undefined
-              : overStock
-                ? `This house only has ${stock(onHand)}.`
-                : (bagged || (unit && unit.factor !== 1)) && quantityNum > 0
-                  ? `= ${stock(baseQty)} · ${stock(onHand)} in this house`
-                  : `${stock(onHand)} in this house`
-          }
-          helperColor={overStock ? 'critical' : 'muted'}
+          error={quantityError}
         />
+        {onHand ? <Button label={`Use all ${stock(onHand)}`} variant="secondary" onPress={useAll} block /> : null}
+      </FormCard>
 
+      {rows ? (
+        <FormCard title="What will change">
+          <StockChange rows={rows} />
+        </FormCard>
+      ) : null}
+
+      <FormCard>
         <TextField label="Note (optional)" value={note} onChangeText={setNote} multiline />
       </FormCard>
     </FormScreen>

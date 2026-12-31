@@ -5,11 +5,15 @@ import * as Crypto from 'expo-crypto';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { CustomerPicker } from '@/components/customer-picker';
+import { MoneyRow } from '@/components/sale-parts';
+import { Note } from '@/components/scan-parts';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { FormCard } from '@/components/ui/form-card';
+import { useProblems } from '@/lib/use-problems';
 import { FormScreen } from '@/components/ui/form-screen';
 import { NumberField } from '@/components/ui/number-field';
+import { ListCard } from '@/components/ui/page';
 import { PickerField } from '@/components/ui/picker-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { TextField } from '@/components/ui/text-field';
@@ -55,20 +59,7 @@ export default function CheckoutScreen() {
   const accounts = useGetData<CounterAccount[]>('/counter/accounts', ['counter-accounts']);
   const totals = billTotals(basket);
 
-  if (!totals) {
-    return (
-      <FormScreen title="Checkout" submit={{ label: 'Back to the sale', onPress: () => router.replace('/sales/new' as Href) }}>
-        <EmptyState icon="shopping-bag" tint="primarySoft" title="Nothing to check out." body="Add and price the items first." />
-      </FormScreen>
-    );
-  }
-
-  const setDiscount = (nextKind: Kind, nextOff: string) => {
-    setKind(nextKind);
-    setOff(nextOff);
-    const value = Number(nextOff) || 0;
-    update((b) => ({ ...b, bill_discount: nextKind === 'NONE' || value <= 0 ? null : { type: nextKind, value } }));
-  };
+  const total = totals?.total ?? 0;
   const nets = basket.lines.reduce((sum, l) => sum + (lineNet(l) ?? 0), 0);
   const offNum = Number(off) || 0;
   const billError =
@@ -80,21 +71,39 @@ export default function CheckoutScreen() {
 
   const paid = paidText.trim() === '' || Number.isNaN(Number(paidText)) ? null : Number(paidText);
   const ready = readyToSave(basket, paid, customer?.id ?? null);
-  const reason =
-    billError ??
-    (!ready.ok
-      ? ready.reason
-      : paid !== null && paid > 0 && !account
-        ? 'Choose the account the money went into'
-        : undefined);
   // Price later: the bill isn't known, so money now is the customer's advance and a customer is a must.
-  const later = totals.later > 0;
-  const due = paid === null || later ? null : Math.max(0, Math.round((totals.total - paid) * 100) / 100);
-  const customerMissing = !customer && (later || (paid !== null && paid < totals.total));
+  const later = (totals?.later ?? 0) > 0;
+  const due = paid === null || later ? null : Math.max(0, Math.round((total - paid) * 100) / 100);
+  const customerMissing = !customer && (later || (paid !== null && paid < total));
+  const customerError = later ? 'Choose the customer. This sale is priced later.' : 'Choose the customer. Something is still due.';
+  const { shown, attempt, check } = useProblems({
+    bill: billError,
+    customer: customerMissing ? customerError : undefined,
+    // What readyToSave refuses besides the customer is the amount: nothing entered, or more than the bill.
+    paid: !ready.ok && !customerMissing ? `${ready.reason}.` : paid === null ? 'Enter the amount paid (or tap None).' : undefined,
+    account: paid !== null && paid > 0 && !account ? 'Choose the account the money went into.' : undefined,
+  });
+
+  if (!totals) {
+    return (
+      <FormScreen title="Checkout" submit={{ label: 'Back to the sale', onPress: () => router.replace('/sales/new' as Href) }}>
+        <ListCard>
+          <EmptyState compact icon="shopping-bag" tint="surfaceAlt" title="Nothing to check out." body="Add and price the items first." />
+        </ListCard>
+      </FormScreen>
+    );
+  }
+
+  const setDiscount = (nextKind: Kind, nextOff: string) => {
+    setKind(nextKind);
+    setOff(nextOff);
+    const value = Number(nextOff) || 0;
+    update((b) => ({ ...b, bill_discount: nextKind === 'NONE' || value <= 0 ? null : { type: nextKind, value } }));
+  };
 
   const save = async () => {
     const key = basket.save_key;
-    if (reason || saving || paid === null || !key) return;
+    if (saving || !check() || paid === null || !key) return;
     setSaving(true);
     setFailure(null);
     try {
@@ -130,80 +139,72 @@ export default function CheckoutScreen() {
   return (
     <FormScreen
       title="Checkout"
+      attempt={attempt}
       submit={{
-        label: later ? 'Save sale · price later' : `Save sale · ${formatMoney(totals.total)}`,
+        // The receipt that follows is the "saved".
+        label: saving ? 'Saving…' : later ? 'Save sale, price later' : `Save sale, ${formatMoney(totals.total)}`,
         onPress: () => void save(),
-        disabled: reason !== undefined || !basket.save_key,
+        disabled: !basket.save_key,
         loading: saving,
-        ...(reason ? { reason } : {}),
       }}
     >
-      <View style={styles.stack}>
-        <Card eyebrow="Bill">
-          <View style={styles.line}>
-            <AppText variant="body" color="muted">
-              Items
+      <FormCard title="Bill" hint={`${basket.lines.length} ${basket.lines.length === 1 ? 'item' : 'items'}`}>
+        <View style={styles.lines}>
+          <MoneyRow label="Items" value={formatMoney(totals.subtotal)} />
+          {totals.discount > 0 ? <MoneyRow label="Discounts" value={`−${formatMoney(totals.discount)}`} /> : null}
+          <View style={styles.total}>
+            <AppText variant="bodyStrong" style={styles.flex}>
+              {later ? 'Priced so far' : 'Total'}
             </AppText>
-            <AppText variant="body">{formatMoney(totals.subtotal)}</AppText>
+            <AppText variant="figure">{formatMoney(totals.total)}</AppText>
           </View>
-          {totals.discount > 0 ? (
-            <View style={styles.line}>
-              <AppText variant="body" color="muted">
-                Discounts
-              </AppText>
-              <AppText variant="body">−{formatMoney(totals.discount)}</AppText>
-            </View>
-          ) : null}
-          <View style={styles.line}>
-            <AppText variant="bodyStrong">{later ? 'Priced so far' : 'Total'}</AppText>
-            <AppText variant="h2">{formatMoney(totals.total)}</AppText>
-          </View>
-          {later ? (
-            <AppText variant="caption" color="warning">
-              {totals.later} {totals.later === 1 ? 'item is' : 'items are'} priced later. Set the price from Recent
-              sales once it is agreed.
-            </AppText>
-          ) : null}
-        </Card>
-
-        {later ? null : <View style={styles.stack}>
-          <SegmentedToggle<Kind>
-            value={kind}
-            onChange={(k) => setDiscount(k, k === 'NONE' ? '' : off)}
-            options={[
-              { value: 'NONE', label: 'No bill discount' },
-              { value: 'FLAT', label: '৳ off' },
-              { value: 'PERCENT', label: '% off' },
-            ]}
-          />
-          {kind !== 'NONE' ? (
-            <NumberField
-              label={kind === 'FLAT' ? 'Discount on the bill (৳)' : 'Discount on the bill (%)'}
-              value={off}
-              onChangeText={(v) => setDiscount(kind, v)}
-              {...(billError ? { error: billError } : {})}
+        </View>
+        {later ? (
+          <AppText variant="caption" color="warning">
+            {totals.later} {totals.later === 1 ? 'item is' : 'items are'} priced later. Set the price from My recent
+            sales once it is agreed.
+          </AppText>
+        ) : (
+          <>
+            <SegmentedToggle<Kind>
+              value={kind}
+              onChange={(k) => setDiscount(k, k === 'NONE' ? '' : off)}
+              options={[
+                { value: 'NONE', label: 'No discount' },
+                { value: 'FLAT', label: '৳ off' },
+                { value: 'PERCENT', label: '% off' },
+              ]}
             />
-          ) : null}
-        </View>}
+            {kind !== 'NONE' ? (
+              <NumberField
+                label={kind === 'FLAT' ? 'Discount on the bill (৳)' : 'Discount on the bill (%)'}
+                value={off}
+                onChangeText={(v) => setDiscount(kind, v)}
+                {...(billError ? { error: billError } : {})}
+              />
+            ) : null}
+          </>
+        )}
+      </FormCard>
 
+      <FormCard title="Payment">
         <CustomerPicker
           value={customer}
           onChange={setCustomer}
           {...(customerMissing
-            ? { error: later ? 'Choose the customer — this sale is priced later' : 'Choose the customer — something is still due' }
+            ? { error: customerError }
             : {})}
         />
-
-        <View style={styles.stack}>
-          <NumberField label={later ? 'Advance taken now' : 'Paid now'} value={paidText} onChangeText={setPaidText} />
+        <View style={styles.paid}>
+          <NumberField label={later ? 'Advance taken now' : 'Paid now'} value={paidText} onChangeText={setPaidText} error={shown.paid} />
           <View style={styles.quick}>
             {later ? null : (
               <View style={styles.flex}>
-                <Button variant="secondary" label="Full" onPress={() => setPaidText(String(totals.total))} />
+                <Button variant="secondary" label="Full" onPress={() => setPaidText(String(totals.total))} block />
               </View>
             )}
             <View style={styles.flex}>
-              <Button variant="secondary" label="None" onPress={() => setPaidText('0')} />
+              <Button variant="secondary" label="None" onPress={() => setPaidText('0')} block />
             </View>
           </View>
           {later && paid !== null ? (
@@ -214,12 +215,11 @@ export default function CheckoutScreen() {
             </AppText>
           ) : null}
           {due !== null ? (
-            <AppText variant="bodyStrong" color={due > 0 ? 'warning' : 'success'}>
+            <AppText variant="data" color={due > 0 ? 'warning' : 'success'}>
               {due > 0 ? `Due after this: ${formatMoney(due)}` : 'Paid in full'}
             </AppText>
           ) : null}
         </View>
-
         {paid !== null && paid > 0 ? (
           <PickerField<CounterAccount>
             label="Paid into"
@@ -229,40 +229,40 @@ export default function CheckoutScreen() {
             getLabel={(a) => a.label}
             getSubLabel={(a) => a.type.replace(/_/g, ' ').toLowerCase()}
             onChange={setAccount}
+            error={shown.account}
             loading={accounts.isLoading}
             {...(accounts.isError ? { onRetry: () => void accounts.refetch() } : {})}
           />
         ) : null}
-
         <TextField label="Note (optional)" value={note} onChangeText={setNote} />
+      </FormCard>
 
-        {failure ? (
-          <Card>
-            <AppText variant="bodyStrong" color="critical">
-              Not saved
-            </AppText>
-            <AppText variant="body">{failure.message}</AppText>
-            {failure.bottleIds.length > 0 ? (
-              <Button
-                variant="secondary"
-                label="Remove these bottles"
-                onPress={() => {
-                  update((b) => removeBottles(b, failure.bottleIds));
-                  setFailure(null);
-                  router.replace('/sales/new' as Href);
-                }}
-              />
-            ) : null}
-          </Card>
-        ) : null}
-      </View>
+      {failure ? (
+        <View style={styles.failure}>
+          <Note icon="alert-circle" tone="critical" title="Not saved" body={failure.message} />
+          {failure.bottleIds.length > 0 ? (
+            <Button
+              variant="secondary"
+              label="Remove these bottles"
+              block
+              onPress={() => {
+                update((b) => removeBottles(b, failure.bottleIds));
+                setFailure(null);
+                router.replace('/sales/new' as Href);
+              }}
+            />
+          ) : null}
+        </View>
+      ) : null}
     </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  stack: { gap: Spacing.md },
-  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: Spacing.xs },
-  quick: { flexDirection: 'row', gap: Spacing.md },
+  lines: { gap: Spacing.sm },
+  total: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.md },
+  paid: { gap: Spacing.sm },
+  quick: { flexDirection: 'row', gap: Spacing.sm },
+  failure: { gap: Spacing.sm },
 });

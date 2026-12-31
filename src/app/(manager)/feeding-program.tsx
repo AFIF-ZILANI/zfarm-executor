@@ -1,20 +1,21 @@
 import { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 
+import { FormCard } from '@/components/ui/form-card';
+import { FieldError } from '@/components/ui/field-error';
 import { FormScreen } from '@/components/ui/form-screen';
 import { BatchPicker } from '@/components/ui/batch-picker';
 import { ItemPicker } from '@/components/ui/item-picker';
 import { NumberField } from '@/components/ui/number-field';
 import { PillSelect } from '@/components/ui/pill-select';
-import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { LedgerRow } from '@/components/ui/ledger-row';
-import { StatusPill } from '@/components/ui/status-pill';
 import { AppText } from '@/components/ui/text';
-import { Icon } from '@/components/ui/icon';
+import { Note } from '@/components/scan-parts';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { useGetData, type Paginated } from '@/lib/api';
 import { dayOfCycle, expectedCycleDays } from '@/lib/farm';
 import type { Batch, Item } from '@/lib/types';
@@ -72,7 +73,7 @@ export default function FeedingProgramScreen() {
   const [item, setItem] = useState<Item | null>(null);
   const [startDay, setStartDay] = useState('');
   const [endDay, setEndDay] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
   const { data: existing } = useGetData<Paginated<FeedingProgramEntry>>(
     batch ? `/batch-feeding-programs?batch_id=${batch.id}&limit=100` : '',
@@ -85,60 +86,63 @@ export default function FeedingProgramScreen() {
 
   const startNum = Number(startDay);
   const endNum = endDay.trim() ? Number(endDay) : null;
-  const isValid =
-    !!batch &&
-    !!feedType &&
-    !!item &&
-    startNum >= 1 &&
-    Number.isInteger(startNum) &&
-    (endDay.trim() === '' || (endNum !== null && endNum >= startNum));
+  const { shown, attempt, check, reset } = useProblems({
+    batch: batch ? undefined : 'Pick the batch.',
+    feed: feedType ? undefined : 'Pick the feed type.',
+    item: item ? undefined : 'Pick the feed.',
+    start: startNum >= 1 && Number.isInteger(startNum) ? undefined : 'Enter the first day.',
+    end: endNum === null || (Number.isInteger(endNum) && endNum >= startNum) ? undefined : "Can't be before the start day.",
+  });
 
   const today = batch ? dayOfCycle(batch.starting_date) : 1;
   const total = batch ? expectedCycleDays(batch) : 35;
 
   const handleSubmit = async () => {
-    if (!batch || !feedType || !item) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
-        endpoint: '/batch-feeding-programs',
-        body: {
-          batch_id: batch.id,
-          feed_type: feedType,
-          item_id: item.id,
-          start_day: startNum,
-          ...(endNum !== null && { end_day: endNum }),
-        },
-      });
-      // Stays on the screen to add the next phase — but only clears the fields
-      // once the write is actually queued, so a failure doesn't wipe what the
-      // manager just typed.
-      if (queued) {
+    if (!check() || !batch || !feedType || !item) return;
+    await run(
+      'Adding…',
+      'Added',
+      () =>
+        submit({
+          endpoint: '/batch-feeding-programs',
+          body: {
+            batch_id: batch.id,
+            feed_type: feedType,
+            item_id: item.id,
+            start_day: startNum,
+            ...(endNum !== null && { end_day: endNum }),
+          },
+        }),
+      // Stays on the screen to add the next phase, and only clears the fields once the write is queued, so a
+      // failure doesn't wipe what the manager just typed.
+      () => {
+        // The emptied form is a new phase, not one with mistakes.
+        reset();
         setFeedType(null);
         setItem(null);
         setStartDay('');
         setEndDay('');
-      }
-    } finally {
-      setSubmitting(false);
-    }
+      },
+    );
   };
 
   return (
     <FormScreen
       title="Feeding program"
+      attempt={attempt}
       dirty={!!feedType || !!item || !!startDay}
       submit={{
         label: 'Add phase',
         onPress: handleSubmit,
-        disabled: !isValid,
-        loading: submitting,
+        saving,
       }}
     >
-      <BatchPicker value={batch} onChange={setBatch} />
+      <FormCard>
+        <BatchPicker value={batch} onChange={setBatch} error={shown.batch} />
+      </FormCard>
 
       {batch && (
-        <Card rows eyebrow="Program" style={styles.card}>
+        <FormCard title="Program" hint={`Day ${today} today`}>
           {rows.length === 0 ? (
             <EmptyState
               compact
@@ -149,138 +153,118 @@ export default function FeedingProgramScreen() {
             />
           ) : (
             <>
-              {/* Opacity steps rather than distinct hues: the phases don't mean
-                  anything different from each other, they're just adjacent. */}
+              {/* Opacity steps rather than distinct hues: the phases don't mean anything different from each other,
+                  they're just adjacent. Each sits at its own days, so a gap shows as a gap. */}
               <View style={styles.timelineWrap}>
-                <View style={styles.axis}>
-                  <AppText variant="data" color="muted">
-                    d1
-                  </AppText>
-                  <AppText variant="data" color="muted">
-                    d{total}
-                  </AppText>
-                </View>
                 <View style={[styles.timeline, { backgroundColor: theme.surfaceAlt }]}>
                   {rows.map((row, i) => {
-                    const end = row.end_day ?? total;
                     // Days are counted from 1 and both ends are included: days 1-10 is ten days.
-                    const width = Math.max(0, Math.min(total, end) - row.start_day + 1) / total;
+                    const from = Math.min(total, row.start_day - 1);
+                    const to = Math.min(total, row.end_day ?? total);
                     return (
                       <View
                         key={row.id}
-                        style={{
-                          flex: Math.max(width, 0.01),
-                          backgroundColor: theme.primary,
-                          opacity: 1 - i * 0.22,
-                        }}
+                        style={[
+                          styles.phase,
+                          {
+                            left: `${(from / total) * 100}%`,
+                            width: `${(Math.max(0, to - from) / total) * 100}%`,
+                            backgroundColor: theme.primary,
+                            opacity: Math.max(0.3, 1 - i * 0.22),
+                          },
+                        ]}
                       />
                     );
                   })}
                 </View>
-                <AppText variant="caption" color="muted">
-                  Today is d{today}
-                </AppText>
+                <View style={styles.axis}>
+                  <AppText variant="caption" color="muted">
+                    Day 1
+                  </AppText>
+                  <AppText variant="caption" color="muted">
+                    Day {total}
+                  </AppText>
+                </View>
               </View>
 
-              {rows.map((row, i) => {
-                const end = row.end_day;
-                const isCurrent = today >= row.start_day && (end === null || today <= end);
+              {rows.map((row) => {
+                const isCurrent = today >= row.start_day && (row.end_day === null || today <= row.end_day);
                 return (
-                  <LedgerRow
-                    key={row.id}
-                    // 52dp: "11–24" doesn't fit the standard 44. The one gutter
-                    // width exception in the app.
-                    gutterWidth={52}
-                    gutter={`${row.start_day}–${end ?? ''}`}
-                    last={i === rows.length - 1}
-                  >
-                    <View style={styles.rowHead}>
-                      <AppText variant="bodyStrong" style={styles.flex}>
+                  <View key={row.id} style={styles.row}>
+                    <View style={styles.flex}>
+                      <AppText variant="bodyStrong">
                         {FEED_TYPES.find((f) => f.value === row.feed_type)?.label ?? row.feed_type}
                       </AppText>
-                      {isCurrent ? <StatusPill status="CURRENT" /> : null}
+                      <AppText variant="caption" color="muted">
+                        {row.item.name}
+                      </AppText>
                     </View>
-                    <AppText variant="caption" color="muted">
-                      {row.item.name}
-                    </AppText>
-                  </LedgerRow>
+                    <View style={styles.when}>
+                      <AppText variant="label">
+                        {row.end_day === null ? `Day ${row.start_day} on` : `Day ${row.start_day}–${row.end_day}`}
+                      </AppText>
+                      {isCurrent ? (
+                        <AppText variant="caption" color="success">
+                          Now
+                        </AppText>
+                      ) : null}
+                    </View>
+                  </View>
                 );
               })}
             </>
           )}
-        </Card>
+        </FormCard>
       )}
 
       {problems.length > 0 && (
-        <View style={[styles.warning, { backgroundColor: theme.tintAmber }]}>
-          <Icon name="alert-triangle" size={20} color="warning" />
-          <View style={styles.flex}>
-            {problems.slice(0, 3).map((p) => (
-              <AppText key={p} variant="caption">
-                {p}
-              </AppText>
-            ))}
-            {problems.length > 3 ? (
-              <AppText variant="caption" color="muted">
-                and {problems.length - 3} more
-              </AppText>
-            ) : null}
-          </View>
-        </View>
+        <Note
+          icon="alert-triangle"
+          tone="warning"
+          title="Check the days"
+          body={[...problems.slice(0, 3), ...(problems.length > 3 ? [`and ${problems.length - 3} more`] : [])].join('\n')}
+        />
       )}
 
-      <View style={styles.group}>
-        <AppText variant="eyebrow" color="muted">
-          Add a phase
-        </AppText>
+      <FormCard title="Add a phase">
         <PillSelect options={FEED_TYPES} value={feedType} onChange={setFeedType} />
-      </View>
+        <FieldError error={shown.feed} />
 
-      <ItemPicker value={item} onChange={setItem} category="FEED" />
+        <ItemPicker value={item} onChange={setItem} category="FEED" error={shown.item} />
 
-      <View style={styles.days}>
-        <View style={styles.flex}>
-          <NumberField
-            label="Start day"
-            value={startDay}
-            onChangeText={setStartDay}
-            allowDecimal={false}
-          />
+        <View style={styles.days}>
+          <View style={styles.flex}>
+            <NumberField
+              label="Start day"
+              value={startDay}
+              error={shown.start}
+              onChangeText={setStartDay}
+              allowDecimal={false}
+            />
+          </View>
+          <View style={styles.flex}>
+            <NumberField
+              label="End day"
+              value={endDay}
+              error={shown.end}
+              onChangeText={setEndDay}
+              allowDecimal={false}
+              helper="Blank = open-ended"
+            />
+          </View>
         </View>
-        <View style={styles.flex}>
-          <NumberField
-            label="End day"
-            value={endDay}
-            onChangeText={setEndDay}
-            allowDecimal={false}
-            helper="Blank = open-ended"
-          />
-        </View>
-      </View>
+      </FormCard>
     </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  card: { marginTop: Spacing.xs },
-  group: { gap: Spacing.sm },
-  timelineWrap: { gap: Spacing.xs, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.md },
+  timelineWrap: { gap: Spacing.xs },
   axis: { flexDirection: 'row', justifyContent: 'space-between' },
-  timeline: {
-    flexDirection: 'row',
-    height: 24,
-    borderRadius: Radius.pill,
-    overflow: 'hidden',
-    gap: 2,
-  },
-  rowHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  warning: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    padding: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: Radius.card,
-  },
+  timeline: { height: 24, borderRadius: Radius.control, overflow: 'hidden' },
+  phase: { position: 'absolute', top: 0, bottom: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  when: { alignItems: 'flex-end' },
   days: { flexDirection: 'row', gap: Spacing.md },
 });

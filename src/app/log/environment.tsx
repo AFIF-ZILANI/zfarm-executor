@@ -1,18 +1,16 @@
 import { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { FormCard } from '@/components/ui/form-card';
 import { FormScreen } from '@/components/ui/form-screen';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
-import { BatchResolver, useResolvedBatch } from '@/components/ui/batch-resolver';
+import { BatchResolver, houseProblem, useResolvedBatch } from '@/components/ui/batch-resolver';
 import { NumberField } from '@/components/ui/number-field';
 import { PillSelect } from '@/components/ui/pill-select';
-import { AppText } from '@/components/ui/text';
-import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
-import { goBack } from '@/lib/nav';
+import { useSave } from '@/lib/use-save';
 
 type TimePeriod = 'MORNING' | 'NOON' | 'AFTERNOON' | 'EVENING' | 'NIGHT' | 'MIDNIGHT' | 'LATENIGHT';
 
@@ -77,18 +75,26 @@ export default function EnvironmentScreen() {
   const [timePeriod, setTimePeriod] = useState<TimePeriod>(() =>
     defaultTimePeriod(new Date().getHours()),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
-  const { balance } = useResolvedBatch(house?.id);
+  const flock = useResolvedBatch(house?.id);
+  const { balance } = flock;
   const values = [temperature, humidity, ammonia, co2, pressure];
-  const isValid =
-    !!house && !!balance && values.every((v) => v.trim() !== '' && Number.isFinite(Number(v)));
+  const missing = (value: string, what: string) =>
+    value.trim() !== '' && Number.isFinite(Number(value)) ? undefined : `Enter the ${what}.`;
+  const { shown, attempt, check } = useProblems({
+    house: houseProblem(house, flock),
+    temperature: missing(temperature, 'temperature'),
+    humidity: missing(humidity, 'humidity'),
+    ammonia: missing(ammonia, 'ammonia'),
+    co2: missing(co2, 'CO₂'),
+    pressure: missing(pressure, 'air pressure'),
+  });
 
   const handleSubmit = async () => {
-    if (!house || !balance || !employee) return;
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    if (!check() || !house || !balance || !employee) return;
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint: '/environment-records',
         body: {
           batch_id: balance.batch_id,
@@ -101,11 +107,8 @@ export default function EnvironmentScreen() {
           time_period: timePeriod,
         },
         taskId: params.task_id,
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   const filled = values.filter((v) => v.trim() !== '').length;
@@ -114,32 +117,28 @@ export default function EnvironmentScreen() {
     <FormScreen
       title="Log environment"
       hint="Five readings from inside the house. Out-of-range values are flagged, never blocked."
+      attempt={attempt}
       dirty={filled > 0}
       submit={{
-        label: filled === 5 || filled === 0 ? 'Record readings' : `${5 - filled} more reading${5 - filled === 1 ? '' : 's'} needed`,
+        label: 'Record readings',
         onPress: handleSubmit,
-        disabled: !isValid,
-        loading: submitting,
+        saving,
       }}
     >
       <FormCard>
-        <HousePicker value={house} onChange={setHouse} />
+        <HousePicker withBirds value={house} onChange={setHouse} error={shown.house} />
         <BatchResolver houseId={house?.id} />
       </FormCard>
 
-      <FormCard title="When">
-        <View style={styles.periodBlock}>
-          <AppText variant="eyebrow" color="muted">
-            Time of day
-          </AppText>
-          <PillSelect options={TIME_PERIODS} value={timePeriod} onChange={setTimePeriod} />
-        </View>
+      <FormCard title="Time of day">
+        <PillSelect options={TIME_PERIODS} value={timePeriod} onChange={setTimePeriod} />
       </FormCard>
 
       <FormCard title="Readings" hint={`${filled} of 5`}>
       <NumberField
         label="Temperature"
         value={temperature}
+        error={shown.temperature}
         onChangeText={setTemperature}
         unit="°C"
         autoFocus
@@ -150,6 +149,7 @@ export default function EnvironmentScreen() {
       <NumberField
         label="Humidity"
         value={humidity}
+        error={shown.humidity}
         onChangeText={setHumidity}
         unit="%"
         warn={outOfRange('humidity', humidity)}
@@ -161,6 +161,7 @@ export default function EnvironmentScreen() {
       <NumberField
         label="Ammonia"
         value={ammonia}
+        error={shown.ammonia}
         onChangeText={setAmmonia}
         unit="ppm"
         warn={outOfRange('ammonia', ammonia)}
@@ -170,6 +171,7 @@ export default function EnvironmentScreen() {
       <NumberField
         label="CO₂"
         value={co2}
+        error={shown.co2}
         onChangeText={setCo2}
         unit="ppm"
         warn={outOfRange('co2', co2)}
@@ -179,6 +181,7 @@ export default function EnvironmentScreen() {
       <NumberField
         label="Air pressure"
         value={pressure}
+        error={shown.pressure}
         onChangeText={setPressure}
         unit="hPa"
         warn={outOfRange('pressure', pressure)}
@@ -189,7 +192,3 @@ export default function EnvironmentScreen() {
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  periodBlock: { gap: Spacing.sm },
-});

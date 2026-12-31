@@ -1,5 +1,6 @@
 import { PickerField } from '@/components/ui/picker-field';
 import { useGetData, type Paginated } from '@/lib/api';
+import { humanise } from '@/lib/profile-format';
 import type { Batch } from '@/lib/types';
 
 type BatchPickerProps = {
@@ -24,7 +25,7 @@ export function BatchPicker({ value, onChange, error }: BatchPickerProps) {
       options={data?.results ?? []}
       getKey={(b) => b.id}
       getLabel={(b) => b.batch_code}
-      getSubLabel={(b) => b.breed}
+      getSubLabel={(b) => humanise(b.breed)}
       onChange={onChange}
       loading={isLoading}
       onRetry={isError && !data ? () => void refetch() : undefined}

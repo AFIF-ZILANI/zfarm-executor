@@ -1,14 +1,18 @@
 /** @jsxImportSource nativewind */
-import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useMemo } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 
 import { SyncBanner } from '@/components/ui/sync-banner';
 import { UpdateBanner } from '@/components/ui/update-banner';
 import { FeatureGrid } from '@/components/feature-grid';
-import { Avatar } from '@/components/ui/avatar';
+import { HouseRow } from '@/components/house-row';
+import { TeamRow } from '@/components/team-row';
+import { TaskRow } from '@/components/task-row';
+import { Glass } from '@/components/ui/glass';
+import { HeroBar, HeroButton, HeroFigure, ListCard, MoreRow, Page, RowIcon, SectionHead } from '@/components/ui/page';
+import { Spacing } from '@/constants/theme';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
@@ -18,19 +22,17 @@ import { useActiveAlerts, useAllBalances } from '@/lib/queries';
 import { useNow } from '@/lib/use-now';
 import { triggerFlush } from '@/lib/use-outbox';
 import { useQueryClient } from '@tanstack/react-query';
-import { summarizeAlerts, unseenAlerts } from '@/lib/alerts-view';
+import { countByLevel, summarizeAlerts, unseenAlerts } from '@/lib/alerts-view';
 import { useSeenAlerts } from '@/lib/use-seen-alerts';
 import { useUnreadNotifications } from '@/lib/use-unread-notifications';
 import { doneToday, dueLabel, groupTasks, taskHref } from '@/lib/tasks-view';
 import { formatSignedPoints, formatTime } from '@/lib/format';
-import { cycleProgress } from '@/lib/houses-summary';
-import { humanise } from '@/lib/profile-format';
-import { summarizeTeam, taskStatusLine, type MemberStat } from '@/lib/team-view';
-import { dayOfCycle, expectedCycleDays, houseToken, monthRange } from '@/lib/farm';
-import type { BatchHouseBalance, Employee, TaskAssignment } from '@/lib/types';
+import { summarizeTeam } from '@/lib/team-view';
+import { monthRange } from '@/lib/farm';
+import type { Employee, TaskAssignment } from '@/lib/types';
 
-// Home is the first screen in the Hisab Khata system (tailwind.config.js): styled with NativeWind classes, and
-// built from its own markup rather than the shared cards, so the other screens keep their look until they move too.
+// Styled with NativeWind classes (tailwind.config.js). The one thing that leads is the glass card on the blue
+// header: tasks left, then birds and points. Everything below it is solid cards.
 
 type ScoreEntry = { id: string; points: number; employee_id: string };
 
@@ -42,162 +44,42 @@ function greeting(now = new Date()): string {
 }
 
 /** 9,812 stays whole; 12,400 becomes 12.4k so three figures fit one row. */
-const compactCount = (n: number) =>
-  n >= 10_000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : n.toLocaleString();
+const compactCount = (n: number) => (n >= 10_000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : n.toLocaleString());
 
-const TONE_TEXT = { critical: 'text-error', ink: 'text-ink', success: 'text-success', muted: 'text-muted' } as const;
-
-/** The shell: ledger-paper ground, safe area on top, one scrolling column. */
-function Page({ children, onRefresh }: { children: ReactNode; onRefresh?: () => Promise<unknown> }) {
+/** What needs a look, by urgency. A white card like the rest: only the icon and the critical count carry colour. */
+function AlertStrip({ count, levels }: { count: number; levels: Record<'CRITICAL' | 'WARNING' | 'INFO', number> }) {
   const theme = useTheme();
-  const [refreshing, setRefreshing] = useState(false);
-  const pull = async () => {
-    setRefreshing(true);
-    // Offline a refetch can hang on the network for a long time: never hold the spinner past a few seconds.
-    await Promise.race([onRefresh?.().catch(() => undefined), new Promise((ok) => setTimeout(ok, 8000))]);
-    setRefreshing(false);
-  };
+  const critical = levels.CRITICAL > 0;
+  const rest = [
+    levels.WARNING ? `${levels.WARNING} ${levels.WARNING === 1 ? 'warning' : 'warnings'}` : null,
+    levels.INFO ? `${levels.INFO} info` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const title = `${count} active ${count === 1 ? 'alert' : 'alerts'}`;
+
   return (
-    <View className="flex-1 bg-background">
-      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-        <ScrollView
-          contentContainerClassName="px-4 pb-10"
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            onRefresh ? (
-              <RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={theme.primary} colors={[theme.primary]} />
-            ) : undefined
-          }
+    <View className="mt-6">
+      <ListCard>
+        <Pressable
+          onPress={() => router.push('/alerts' as Href)}
+          accessibilityRole="button"
+          accessibilityLabel={[title, critical ? `${levels.CRITICAL} critical` : null, rest].filter(Boolean).join(', ')}
+          className="flex-row items-center gap-4 p-4 active:bg-background"
         >
-          {children}
-        </ScrollView>
-      </SafeAreaView>
-    </View>
-  );
-}
-
-/** A section's heading in the serif, with its one action on the right. */
-function SectionHead({
-  title,
-  note,
-  aside,
-  action,
-  onAction,
-}: {
-  title: string;
-  note?: string;
-  /** Plain text on the right, shown instead of `action`. */
-  aside?: string;
-  action?: string;
-  onAction?: () => void;
-}) {
-  return (
-    <View className="mt-6 mb-2 flex-row items-end justify-between">
-      <View className="flex-row items-baseline gap-2">
-        <Text className="font-heading text-title text-ink">{title}</Text>
-        {note ? <Text className="font-body text-label text-muted">{note}</Text> : null}
-      </View>
-      {aside ? (
-        <Text className="font-body text-label text-muted">{aside}</Text>
-      ) : action ? (
-        <Pressable onPress={onAction} accessibilityRole="button" accessibilityLabel={action} hitSlop={16}>
-          <Text className="font-body-semibold text-label text-primary">{action}</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
-/** One column of the summary ledger: the figure first, its name under it. */
-function Figure({ value, label, tone, onPress }: { value: string; label: string; tone: string; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${value}`}
-      className="flex-1 px-4 py-4 active:bg-background"
-    >
-      <Text className={`font-body-bold text-stat ${tone}`} numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </Text>
-      <Text className="font-body text-label text-muted">{label}</Text>
-    </Pressable>
-  );
-}
-
-function Rule() {
-  return <View className="w-px bg-line" />;
-}
-
-/** One person on the team: who they are, what is left of their day, and how their month is going. */
-function TeamRow({ stat, last }: { stat: MemberStat; last: boolean }) {
-  const { member } = stat;
-  const status = taskStatusLine(stat);
-
-  return (
-    <Pressable
-      onPress={() => router.push(`/team/${member.id}` as Href, { withAnchor: true })}
-      accessibilityRole="button"
-      accessibilityLabel={`${member.profile.name}, ${humanise(member.role)}, ${status.text}, ${stat.points} points this month`}
-      className={`min-h-row flex-row items-center gap-4 px-4 py-2 active:bg-background ${last ? '' : 'border-b border-line'}`}
-    >
-      <Avatar name={member.profile.name} uri={member.profile.avatar?.image_url} />
-      <View className="flex-1">
-        <Text className="font-body-semibold text-body text-ink" numberOfLines={1}>
-          {member.profile.name}
-        </Text>
-        <Text className="font-body text-label text-muted" numberOfLines={1}>
-          {humanise(member.role)}, <Text className={TONE_TEXT[status.tone]}>{status.text.toLowerCase()}</Text>
-        </Text>
-      </View>
-      <View className="items-end">
-        <Text className={`font-body-bold text-figure ${stat.points < 0 ? 'text-error' : 'text-ink'}`}>
-          {formatSignedPoints(stat.points)}
-        </Text>
-        <Text className="font-body text-caption text-muted">points</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-/** One running house: name and where its cycle stands on the left, live birds on the right. */
-function HouseRow({ balance, last }: { balance: BatchHouseBalance; last: boolean }) {
-  const { batch, house } = balance;
-  const progress = batch ? cycleProgress(dayOfCycle(batch.starting_date), expectedCycleDays(batch)) : null;
-
-  return (
-    <Pressable
-      onPress={() => router.push(`/houses/${balance.house_id}` as Href, { withAnchor: true })}
-      accessibilityRole="button"
-      accessibilityLabel={`${house?.name ?? 'House'}, ${balance.quantity.toLocaleString()} birds${
-        progress ? `, ${progress.label}` : ''
-      }`}
-      className={`min-h-row flex-row items-center gap-4 px-4 py-4 active:bg-background ${last ? '' : 'border-b border-line'}`}
-    >
-      <View className="flex-1 gap-1">
-        <Text className="font-body-semibold text-body text-ink" numberOfLines={1}>
-          {house?.name ?? 'House'}
-        </Text>
-        {progress && (
-          <>
-            <Text className={`font-body text-label ${progress.over ? 'text-error' : 'text-muted'}`}>
-              {progress.over ? `${progress.label}, past plan` : progress.label}
+          <RowIcon icon="alert-triangle" tone={critical ? 'critical' : 'warning'} />
+          <View className="flex-1">
+            <Text className="font-body-medium text-body text-ink">{title}</Text>
+            <Text className="font-body text-caption text-muted" numberOfLines={1}>
+              {critical ? <Text className="font-body-medium text-error">{levels.CRITICAL} critical</Text> : null}
+              {critical && rest ? ', ' : null}
+              {rest}
             </Text>
-            <View className="h-bar overflow-hidden rounded-full bg-line">
-              <View
-                className={`h-bar rounded-full ${progress.over ? 'bg-error' : 'bg-primary'}`}
-                style={{ width: `${Math.round(progress.ratio * 100)}%` }}
-              />
-            </View>
-          </>
-        )}
-      </View>
-      {/* Fixed width so every row's cycle bar is the same length, whatever the bird count. */}
-      <View className="items-end" style={{ width: 96 }}>
-        <Text className="font-body-bold text-figure text-ink">{balance.quantity.toLocaleString()}</Text>
-        <Text className="font-body text-caption text-muted">birds</Text>
-      </View>
-    </Pressable>
+          </View>
+          <Feather name="chevron-right" size={24} color={theme.muted} />
+        </Pressable>
+      </ListCard>
+    </View>
   );
 }
 
@@ -265,18 +147,17 @@ export default function DashboardScreen() {
   // Signed in but the profile didn't load (first launch offline, or a failed fetch).
   if (!employee) {
     return (
-      <Page>
-        <Text className="mt-6 font-heading text-display text-ink">ZeroD Farms</Text>
-        <View className="mt-10 items-center gap-2 rounded bg-surface p-6">
+      <Page hero={<Text className="font-heading text-title text-onHero">ZeroD Farms</Text>}>
+        <View className="mt-8 items-center gap-2 rounded bg-surface p-6">
           <Feather name="user" size={28} color={theme.muted} />
-          <Text className="font-body-semibold text-body text-ink">{"Couldn't load your profile."}</Text>
-          <Text className="font-body text-label text-muted">Check your connection and try again.</Text>
+          <Text className="font-body-medium text-body text-ink">{"Couldn't load your profile."}</Text>
+          <Text className="font-body text-caption text-muted">Check your connection and try again.</Text>
           <Pressable
             onPress={() => void refresh().catch(() => undefined)}
             accessibilityRole="button"
-            className="mt-2 min-h-tap items-center justify-center self-stretch rounded bg-primary active:opacity-80"
+            className="mt-2 min-h-tap items-center justify-center self-stretch rounded-control bg-primary active:opacity-80"
           >
-            <Text className="font-body-semibold text-body text-surface">Try again</Text>
+            <Text className="font-body-medium text-body text-onPrimary">Try again</Text>
           </Pressable>
         </View>
       </Page>
@@ -296,13 +177,7 @@ export default function DashboardScreen() {
   const points = (scores?.results ?? []).reduce((sum, s) => sum + s.points, 0);
   const activeBalances = (balances?.results ?? []).filter((b) => b.quantity > 0);
   const birds = activeBalances.reduce((sum, b) => sum + b.quantity, 0);
-  const teamSummary = summarizeTeam(
-    team?.results ?? [],
-    teamTasks?.results ?? [],
-    teamScores?.results ?? [],
-    now,
-    employee.id,
-  );
+  const teamSummary = summarizeTeam(team?.results ?? [], teamTasks?.results ?? [], teamScores?.results ?? [], now, employee.id);
 
   // Until the first answer, figures are unknown, not zero: "0 Tasks left" and "Nothing assigned today"
   // while loading told a worker their day was empty.
@@ -313,7 +188,14 @@ export default function DashboardScreen() {
   // Pull-down means "sync now" to a worker: send anything queued as well as reloading the figures.
   const refreshAll = () => {
     setNow(new Date());
-    return Promise.allSettled([triggerFlush(queryClient), tasksQ.refetch(), balancesQ.refetch(), scoresQ.refetch(), refetchAlerts(), refresh()]);
+    return Promise.allSettled([
+      triggerFlush(queryClient),
+      tasksQ.refetch(),
+      balancesQ.refetch(),
+      scoresQ.refetch(),
+      refetchAlerts(),
+      refresh(),
+    ]);
   };
 
   const openTask = (task: TaskAssignment) => {
@@ -322,101 +204,99 @@ export default function DashboardScreen() {
 
   const badge = newAlerts + unreadNotifications;
 
-  return (
-    <Page onRefresh={refreshAll}>
-      {/* Greeting and the one inbox bell. */}
-      <View className="mt-4 flex-row items-start justify-between gap-4">
+  const hero = (
+    <>
+      <View className="flex-row items-center justify-between gap-4">
         <View className="flex-1">
-          <Text className="font-body text-body text-muted">{greeting()}</Text>
-          <Text className="font-heading text-display text-ink" numberOfLines={2}>
+          <Text className="font-body text-caption text-onHero">{greeting()}</Text>
+          <Text className="font-heading text-title text-onHero" numberOfLines={2}>
             {employee.profile.name}
           </Text>
         </View>
-        <Pressable
+        <HeroButton
+          icon="bell"
+          label={badge ? `Inbox, ${badge} new` : 'Inbox'}
           onPress={() => router.push('/notifications' as Href)}
-          accessibilityRole="button"
-          accessibilityLabel={badge ? `Inbox, ${badge} new` : 'Inbox'}
-          className="h-icon w-icon items-center justify-center rounded bg-surface active:bg-line"
         >
-          <Feather name="bell" size={22} color={theme.ink} />
           {badge > 0 ? (
             <View
-              className={`absolute -right-1 -top-1 min-w-[22px] items-center rounded-full px-1 ${
-                alertSummary.critical && newAlerts > 0 ? 'bg-error' : 'bg-primary'
+              pointerEvents="none"
+              className={`absolute -right-1 -top-1 min-w-[24px] items-center rounded-full px-1 py-px ${
+                alertSummary.critical && newAlerts > 0 ? 'bg-error' : 'bg-warningFill'
               }`}
             >
-              <Text className="font-body-bold text-caption text-surface">{badge > 9 ? '9+' : badge}</Text>
+              <Text
+                className={`font-body-semibold text-tab ${alertSummary.critical && newAlerts > 0 ? 'text-surface' : 'text-warning'}`}
+              >
+                {badge > 9 ? '9+' : badge}
+              </Text>
+            </View>
+          ) : null}
+        </HeroButton>
+      </View>
+
+      {/* The day at a glance. Tasks left leads; birds and points come second. */}
+      <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+        <Pressable
+          onPress={() => router.push('/tasks' as Href)}
+          accessibilityRole="button"
+          accessibilityLabel={`Tasks left, ${figure(String(pendingCount), !tasksUnknown)}${
+            groups.overdue.length ? `, ${groups.overdue.length} overdue` : ''
+          }`}
+          className="p-4 active:opacity-70"
+        >
+          <Text className="font-body-semibold text-hero text-onHero">{figure(String(pendingCount), !tasksUnknown)}</Text>
+          <View className="flex-row items-baseline justify-between gap-2">
+            <Text className="font-body text-caption text-onHero">
+              Tasks left
+              {groups.overdue.length ? <Text className="font-body-semibold">{`, ${groups.overdue.length} overdue`}</Text> : null}
+            </Text>
+            {total ? <Text className="font-body text-caption text-onHero">{`${doneCount} of ${total} done`}</Text> : null}
+          </View>
+          {total ? (
+            <View className="mt-4">
+              <HeroBar ratio={doneCount / total} />
             </View>
           ) : null}
         </Pressable>
-      </View>
+        <View className="mx-4 h-px bg-onHero/30" />
+        <View className="flex-row">
+          <HeroFigure value={figure(compactCount(birds), !!balances)} label="Birds" onPress={() => router.push('/houses')} />
+          <HeroFigure
+            value={figure(formatSignedPoints(points), !!scores)}
+            label="Points"
+            onPress={() => router.push('/performance')}
+          />
+        </View>
+      </Glass>
+    </>
+  );
 
+  return (
+    <Page hero={hero} onRefresh={refreshAll}>
       <SyncBanner />
       <UpdateBanner />
 
-      {/* The day in three figures, ruled like ledger columns. */}
-      <View className="mt-6 flex-row overflow-hidden rounded border border-line bg-surface">
-        <Figure
-          value={figure(String(pendingCount), !tasksUnknown)}
-          label="Tasks left"
-          tone={groups.overdue.length ? 'text-error' : pendingCount ? 'text-ink' : 'text-success'}
-          onPress={() => router.push('/tasks' as Href)}
-        />
-        <Rule />
-        <Figure value={figure(compactCount(birds), !!balances)} label="Birds" tone="text-ink" onPress={() => router.push('/houses')} />
-        <Rule />
-        <Figure
-          value={figure(formatSignedPoints(points), !!scores)}
-          label="Points"
-          tone={points > 0 ? 'text-success' : points < 0 ? 'text-error' : 'text-ink'}
-          onPress={() => router.push('/performance')}
-        />
-      </View>
-
-      {alertSummary.count > 0 && (
-        <Pressable
-          onPress={() => router.push('/alerts' as Href)}
-          accessibilityRole="button"
-          accessibilityLabel={`${alertSummary.count} active alerts`}
-          className={`mt-4 min-h-tap flex-row items-center gap-4 rounded px-4 py-2 active:opacity-80 ${
-            alertSummary.critical ? 'bg-error/10' : 'bg-primary/10'
-          }`}
-        >
-          <Feather name="alert-triangle" size={22} color={alertSummary.critical ? theme.critical : theme.primary} />
-          <View className="flex-1">
-            <Text className={`font-body-semibold text-body ${alertSummary.critical ? 'text-error' : 'text-ink'}`}>
-              {alertSummary.count} active {alertSummary.count === 1 ? 'alert' : 'alerts'}
-            </Text>
-            {alertSummary.critical ? <Text className="font-body text-label text-ink">Needs attention</Text> : null}
-          </View>
-          <Feather name="chevron-right" size={22} color={theme.muted} />
-        </Pressable>
-      )}
+      {alertSummary.count > 0 && <AlertStrip count={alertSummary.count} levels={countByLevel(activeAlerts?.results ?? [])} />}
 
       <SectionHead
         title="Today"
         note={now.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-        aside={total ? `${doneCount} of ${total} done` : undefined}
         action="All tasks"
         onAction={() => router.push('/tasks' as Href)}
       />
-      <View className="overflow-hidden rounded border border-line bg-surface">
-        {total > 0 && (
-          <View className="h-bar bg-line">
-            <View className="h-bar bg-success" style={{ width: `${(doneCount / total) * 100}%` }} />
-          </View>
-        )}
+      <ListCard>
         {tasksFailed ? (
           <View className="items-center gap-1 px-4 py-8">
             <Feather name="wifi-off" size={28} color={theme.muted} />
-            <Text className="mt-2 font-body-semibold text-body text-ink">{"Couldn't load today's tasks."}</Text>
+            <Text className="mt-2 font-body-medium text-body text-ink">{"Couldn't load today's tasks."}</Text>
             <Pressable
               onPress={() => void tasksQ.refetch()}
               accessibilityRole="button"
               hitSlop={8}
               className="mt-2 min-h-tap justify-center px-4"
             >
-              <Text className="font-body-semibold text-label text-primary">Try again</Text>
+              <Text className="font-body-medium text-caption text-primary">Try again</Text>
             </Pressable>
           </View>
         ) : tasksUnknown ? (
@@ -425,61 +305,64 @@ export default function DashboardScreen() {
             <Skeleton height={20} width="55%" />
           </View>
         ) : ordered.length === 0 ? (
-          <View className="items-center gap-1 px-4 py-10">
+          <View className="items-center gap-1 px-4 py-8">
             <Feather name="check-circle" size={28} color={theme.success} />
-            <Text className="mt-2 font-body-semibold text-body text-ink">Nothing assigned today.</Text>
-            <Text className="font-body text-label text-muted">Use the + button below to log anything.</Text>
+            <Text className="mt-2 font-body-medium text-body text-ink">Nothing assigned today.</Text>
+            <Text className="font-body text-caption text-muted">Use the + button below to log anything.</Text>
           </View>
         ) : (
           ordered.map((task, i) => {
             const done = task.status === 'DONE';
             const overdue = groups.overdue.includes(task);
-            const last = i === ordered.length - 1;
             return (
-              <Pressable
+              <TaskRow
                 key={task.id}
+                task={task}
+                state={done ? 'done' : overdue ? 'overdue' : 'open'}
+                when={formatTime(task.due_at)}
+                note={done ? 'Done' : overdue ? `Overdue, ${dueLabel(task.due_at, now).toLowerCase()}` : undefined}
                 onPress={done ? undefined : () => openTask(task)}
-                disabled={done}
-                accessibilityRole="button"
-                className={`min-h-row flex-row active:bg-background ${last ? '' : 'border-b border-line'}`}
-              >
-                {/* The house column, ruled off like a ledger's first column. */}
-                <View className="items-center justify-center border-r border-line px-2" style={{ width: 56 }}>
-                  <Text className="font-body-semibold text-label text-muted" numberOfLines={1} adjustsFontSizeToFit>
-                    {houseToken(task.house?.number)}
-                  </Text>
-                </View>
-                <View className="flex-1 justify-center px-4 py-2">
-                  <Text className={`font-body-semibold text-body ${done ? 'text-muted' : 'text-ink'}`}>{task.title}</Text>
-                  {task.location_note ? (
-                    <Text className="font-body text-label text-muted" numberOfLines={1}>
-                      {task.location_note}
-                    </Text>
-                  ) : null}
-                </View>
-                <View className="items-end justify-center pr-4">
-                  <Text className="font-body-semibold text-label text-ink">{formatTime(task.due_at)}</Text>
-                  {done ? <Text className="font-body-semibold text-caption text-success">Done</Text> : null}
-                  {overdue ? (
-                    <Text className="font-body-semibold text-caption text-error">Overdue, {dueLabel(task.due_at, now).toLowerCase()}</Text>
-                  ) : null}
-                </View>
-              </Pressable>
+                last={i === ordered.length - 1}
+              />
             );
           })
         )}
-        {total > ordered.length && (
-          <Pressable
-            onPress={() => router.push('/tasks' as Href)}
-            accessibilityRole="button"
-            className="min-h-tap items-center justify-center border-t border-line active:bg-background"
-          >
-            <Text className="font-body-semibold text-label text-primary">See all {total} tasks</Text>
-          </Pressable>
-        )}
-      </View>
+        {total > ordered.length && <MoreRow label={`See all ${total} tasks`} onPress={() => router.push('/tasks' as Href)} />}
+      </ListCard>
 
       <FeatureGrid isManager={isManager} />
+
+      <SectionHead
+        title="Houses"
+        note={`${activeBalances.length} running`}
+        action="See all"
+        onAction={() => router.push('/houses')}
+      />
+      <ListCard>
+        {!balances ? (
+          <View className="gap-4 p-4">
+            <Skeleton height={20} width="60%" />
+            <Skeleton height={20} width="45%" />
+          </View>
+        ) : activeBalances.length === 0 ? (
+          <View className="items-center gap-2 px-4 py-8">
+            <Feather name="home" size={28} color={theme.muted} />
+            <Text className="font-body-medium text-body text-ink">No running batches.</Text>
+          </View>
+        ) : (
+          activeBalances
+            .slice(0, 6)
+            .map((balance, i) => (
+              <HouseRow
+                key={balance.id}
+                id={balance.house_id}
+                name={balance.house?.name ?? 'House'}
+                balance={balance}
+                last={i === Math.min(activeBalances.length, 6) - 1}
+              />
+            ))
+        )}
+      </ListCard>
 
       {isManager && teamSummary.members.length > 0 && (
         <>
@@ -489,46 +372,16 @@ export default function DashboardScreen() {
             action="See all"
             onAction={() => router.push('/team')}
           />
-          <View className="overflow-hidden rounded border border-line bg-surface">
+          <ListCard>
             {teamSummary.members.slice(0, 4).map((stat, i) => (
               <TeamRow key={stat.member.id} stat={stat} last={i === Math.min(teamSummary.members.length, 4) - 1} />
             ))}
             {teamSummary.members.length > 4 && (
-              <Pressable
-                onPress={() => router.push('/team')}
-                accessibilityRole="button"
-                className="min-h-tap items-center justify-center border-t border-line active:bg-background"
-              >
-                <Text className="font-body-semibold text-label text-primary">See all {teamSummary.members.length} people</Text>
-              </Pressable>
+              <MoreRow label={`See all ${teamSummary.members.length} people`} onPress={() => router.push('/team')} />
             )}
-          </View>
+          </ListCard>
         </>
       )}
-
-      <SectionHead
-        title="Houses"
-        note={`${activeBalances.length} running`}
-        action="See all"
-        onAction={() => router.push('/houses')}
-      />
-      <View className="overflow-hidden rounded border border-line bg-surface">
-        {!balances ? (
-          <View className="gap-4 p-4">
-            <Skeleton height={20} width="60%" />
-            <Skeleton height={20} width="45%" />
-          </View>
-        ) : activeBalances.length === 0 ? (
-          <View className="items-center gap-2 px-4 py-10">
-            <Feather name="home" size={28} color={theme.muted} />
-            <Text className="font-body-semibold text-body text-ink">No running batches.</Text>
-          </View>
-        ) : (
-          activeBalances.slice(0, 6).map((balance, i) => (
-            <HouseRow key={balance.id} balance={balance} last={i === Math.min(activeBalances.length, 6) - 1} />
-          ))
-        )}
-      </View>
     </Page>
   );
 }

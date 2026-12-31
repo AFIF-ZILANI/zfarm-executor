@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, TextInput, View, StyleSheet } from 'react-native';
 
 import { AppText } from '@/components/ui/text';
+import { useErrorField } from '@/components/ui/field-error';
 import { Icon } from '@/components/ui/icon';
 import { FontFamily, Radius, Size, Spacing, Type, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -47,6 +48,7 @@ export function NumberField({
   hero,
 }: NumberFieldProps) {
   const theme = useTheme();
+  const wrap = useErrorField(error);
   const [focused, setFocused] = useState(false);
 
   const borderColor = error
@@ -63,7 +65,7 @@ export function NumberField({
   };
 
   return (
-    <View style={styles.wrap}>
+    <View ref={wrap} style={styles.wrap}>
       <AppText variant="eyebrow" color="muted">
         {label}
       </AppText>
@@ -76,7 +78,7 @@ export function NumberField({
           style={[
             styles.field,
             {
-              backgroundColor: theme.surfaceAlt,
+              backgroundColor: theme.field,
               borderColor,
               borderWidth: error || warn || focused ? 2 : 1,
             },
@@ -188,7 +190,7 @@ const styles = StyleSheet.create({
   quick: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
   chip: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.md,
@@ -211,7 +213,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
   },
   heroField: { minHeight: 88, justifyContent: 'center' },
-  heroInput: { ...Type.hero, textAlign: 'center', paddingVertical: Spacing.lg },
+  heroInput: { ...Type.hero, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false, paddingVertical: 0 },
   heroStepper: { width: 64, minHeight: 88 },
   stepper: {
     width: 56,

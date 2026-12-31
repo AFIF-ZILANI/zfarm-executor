@@ -4,22 +4,25 @@ import { useLocalSearchParams } from 'expo-router';
 
 import { Avatar } from '@/components/ui/avatar';
 import { FormCard } from '@/components/ui/form-card';
+import { FieldError } from '@/components/ui/field-error';
 import { FormScreen } from '@/components/ui/form-screen';
 import { EmployeePicker, usePrefillEmployee } from '@/components/ui/employee-picker';
 import { TextField } from '@/components/ui/text-field';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
+import { ListCard } from '@/components/ui/page';
 import { AppText } from '@/components/ui/text';
 import { Radius, Size, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import { monthRange } from '@/lib/farm';
 import { formatSignedPoints } from '@/lib/format';
 import { humanise } from '@/lib/profile-format';
 import { useGetData, type Paginated } from '@/lib/api';
 import { POSITIVE_CRITERIA, NEGATIVE_CRITERIA, needsAdminPaperwork, pointsFor, type Criterion } from '@/lib/criteria';
 import type { ScoreEntry } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 
 /**
  * docs/layout/14-rate-employee.md — fifteen seconds is the design constraint,
@@ -46,8 +49,7 @@ export default function ScoreScreen() {
   const [kind, setKind] = useState<Kind>('good');
   const [criterion, setCriterion] = useState<Criterion | null>(null);
   const [reason, setReason] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [touchedReason, setTouchedReason] = useState(false);
+  const { saving, run } = useSave();
 
   const { from, to } = monthRange(new Date());
   const { data: scores } = useGetData<Paginated<ScoreEntry>>(
@@ -58,25 +60,19 @@ export default function ScoreScreen() {
   const mtd = (scores?.results ?? []).reduce((sum, s) => sum + s.points, 0);
 
   const points = criterion ? pointsFor(criterion) : 0;
-  const reasonMissing = touchedReason && reason.trim() === '';
-  const isValid =
-    !!employee &&
-    !!criterion &&
-    reason.trim() !== '' &&
-    !needsAdminPaperwork(criterion, points);
+  const { shown, attempt, check } = useProblems({
+    employee: employee ? undefined : 'Pick who this is about.',
+    criterion: criterion ? undefined : 'Pick what happened.',
+    reason: reason.trim() ? undefined : 'Write what happened.',
+  });
 
   const handleSubmit = async () => {
     // Validated before enqueueing: the server rejects blank, and a queued row
     // would dead-letter for a reason the manager can't see.
-    if (reason.trim() === '') {
-      setTouchedReason(true);
-      return;
-    }
-    if (!employee || !criterion || !actor) return;
+    if (!check() || !employee || !criterion || !actor || needsAdminPaperwork(criterion, points)) return;
 
-    setSubmitting(true);
-    try {
-      const queued = await submit({
+    await run('Recording…', 'Recorded', () =>
+      submit({
         endpoint: '/performance-score-entries',
         body: {
           employee_id: employee.id,
@@ -85,11 +81,8 @@ export default function ScoreScreen() {
           // The day it happened: the server needs it to know which month's pay the points land in.
           incident_date: new Date().toISOString(),
         },
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   // Switching kind drops a choice from the other list: a "+3" must not stay selected under "Problem".
@@ -109,40 +102,42 @@ export default function ScoreScreen() {
     <FormScreen
       title="Rate"
       hint="Points go on this month's record and move their pay."
+      attempt={attempt}
       dirty={!!criterion || !!reason}
       submit={{
         label: criterion ? `Record ${formatSignedPoints(points)} points` : 'Record points',
         onPress: handleSubmit,
-        disabled: !isValid,
-        loading: submitting,
+        saving,
       }}
     >
       {/* Always shown, even when deep-linked: a manager committing points to
           someone's pay must be able to confirm who. Tappable only when the
           employee wasn't passed in. */}
       {params.employee_id ? (
-        <View style={[styles.subject, { backgroundColor: theme.surface }]}>
-          <Avatar name={employee?.profile.name ?? ''} uri={employee?.profile.avatar?.image_url} size={48} />
-          <View style={styles.flex}>
-            <AppText variant="bodyStrong">{employee?.profile.name ?? '…'}</AppText>
-            <AppText variant="caption" color="muted">
-              {employee ? humanise(employee.role) : ''}
-            </AppText>
-          </View>
-          <View style={styles.month}>
-            <AppText variant="figure" color={criterion ? 'muted' : mtd > 0 ? 'success' : mtd < 0 ? 'critical' : 'ink'}>
-              {formatSignedPoints(mtd)}
-            </AppText>
-            {criterion ? (
-              <AppText variant="figure" color={after > 0 ? 'success' : after < 0 ? 'critical' : 'ink'}>
-                {`→ ${formatSignedPoints(after)}`}
+        <ListCard>
+          <View style={styles.subject}>
+            <Avatar name={employee?.profile.name ?? ''} uri={employee?.profile.avatar?.image_url} size={48} />
+            <View style={styles.flex}>
+              <AppText variant="bodyStrong">{employee?.profile.name ?? '…'}</AppText>
+              <AppText variant="caption" color="muted">
+                {employee ? humanise(employee.role) : ''}
               </AppText>
-            ) : null}
+            </View>
+            <View style={styles.month}>
+              <AppText variant="figure" color={criterion ? 'muted' : mtd > 0 ? 'success' : mtd < 0 ? 'critical' : 'ink'}>
+                {formatSignedPoints(mtd)}
+              </AppText>
+              {criterion ? (
+                <AppText variant="figure" color={after > 0 ? 'success' : after < 0 ? 'critical' : 'ink'}>
+                  {`→ ${formatSignedPoints(after)}`}
+                </AppText>
+              ) : null}
+            </View>
           </View>
-        </View>
+        </ListCard>
       ) : (
         <FormCard>
-          <EmployeePicker value={employee} onChange={setEmployee} />
+          <EmployeePicker value={employee} onChange={setEmployee} error={shown.employee} />
         </FormCard>
       )}
 
@@ -159,7 +154,8 @@ export default function ScoreScreen() {
         onChange={switchKind}
       />
 
-      <View style={[styles.list, { backgroundColor: theme.surface }]}>
+      <FieldError error={shown.criterion} />
+      <ListCard>
         {list.map((c, i) => {
           const on = criterion === c.value;
           const blocked = needsAdminPaperwork(c.value, c.points);
@@ -201,19 +197,16 @@ export default function ScoreScreen() {
             </View>
           );
         })}
-      </View>
+      </ListCard>
 
       <FormCard title="Why">
         <TextField
           label="Reason"
           value={reason}
-          onChangeText={(t) => {
-            setReason(t);
-            setTouchedReason(true);
-          }}
+          onChangeText={setReason}
           placeholder="What happened?"
           multiline
-          error={reasonMissing ? 'A reason is required.' : undefined}
+          error={shown.reason}
         />
       </FormCard>
     </FormScreen>
@@ -227,10 +220,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.md,
     padding: Spacing.lg,
-    borderRadius: Radius.card,
   },
   month: { alignItems: 'flex-end' },
-  list: { borderRadius: Radius.card, overflow: 'hidden' },
   row: {
     minHeight: Size.rowSingle,
     flexDirection: 'row',

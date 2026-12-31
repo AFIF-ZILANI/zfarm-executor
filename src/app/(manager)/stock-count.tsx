@@ -5,24 +5,23 @@ import { useNetworkState } from 'expo-network';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
-import { categoryIcon } from '@/components/stock-item-row';
+import { Note, OfflineNote } from '@/components/scan-parts';
 import { StockCountActionSheet, type ActionResult } from '@/components/stock-count-action-sheet';
 import { Button } from '@/components/ui/button';
 import { CodeEntry } from '@/components/ui/code-entry';
-import { Card } from '@/components/ui/card';
 import { FormCard } from '@/components/ui/form-card';
-import { Header } from '@/components/ui/header';
+import { useProblems } from '@/lib/use-problems';
+import { FormScreen } from '@/components/ui/form-screen';
 import { HousePicker, usePrefillHouse } from '@/components/ui/house-picker';
-import { Icon, IconTile } from '@/components/ui/icon';
+import { Icon } from '@/components/ui/icon';
 import { ItemPicker } from '@/components/ui/item-picker';
+import { Bar } from '@/components/ui/page';
 import { PickerField } from '@/components/ui/picker-field';
 import { QrScanner, type ScanLabels, type ScanRow } from '@/components/ui/qr-scanner';
-import { Screen } from '@/components/ui/screen';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SubmitBar } from '@/components/ui/submit-bar';
 import { AppText } from '@/components/ui/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, apiFetch, useGetData, type Paginated } from '@/lib/api';
 import { codeTail } from '@/lib/house-stock';
@@ -82,6 +81,9 @@ export default function StockCountScreen() {
   ]);
 
   const locationId = kind === 'house' ? house?.id : warehouse?.id;
+  const { shown, attempt, check } = useProblems({
+    place: locationId ? undefined : kind === 'house' ? 'Pick the house.' : 'Pick the warehouse.',
+  });
   const locationType = kind === 'house' ? 'HOUSE' : 'WAREHOUSE';
   const placeName = kind === 'house' ? house?.name : warehouse?.name;
   const query = new URLSearchParams({
@@ -257,12 +259,25 @@ export default function StockCountScreen() {
 
   if (!started) {
     return (
-      <Screen>
-        <Header title="Count stock" leading="back" />
-        <AppText variant="caption" color="muted" style={styles.lead}>
-          Scan every coded item at one place. Anything the system expects there that you don&apos;t scan shows up as
-          missing, and you say what happened to it.
-        </AppText>
+      <FormScreen
+        title="Count stock"
+        leading="back"
+        hint="Scan every coded item at one place. Anything the system expects there that you don't scan shows up as missing, and you say what happened to it."
+        attempt={attempt}
+        submit={
+          offline
+            ? undefined
+            : {
+                label: 'Start counting',
+                onPress: () => {
+                  if (!check()) return;
+                  setStarted(true);
+                  setScanning(true);
+                },
+              }
+        }
+      >
+        {offline ? <OfflineNote what="Counting" /> : null}
         <FormCard title="Where are you counting?">
           <SegmentedToggle
             options={[
@@ -273,7 +288,7 @@ export default function StockCountScreen() {
             onChange={setKind}
           />
           {kind === 'house' ? (
-            <HousePicker value={house} onChange={setHouse} />
+            <HousePicker value={house} onChange={setHouse} error={shown.place} />
           ) : (
             <PickerField
               label="Warehouse"
@@ -282,6 +297,7 @@ export default function StockCountScreen() {
               getKey={(w) => w.id}
               getLabel={(w) => w.name}
               onChange={setWarehouse}
+              error={shown.place}
               loading={warehousesLoading}
               onRetry={warehousesFailed && !warehouses ? () => void refetchWarehouses() : undefined}
               emptyLabel="No warehouses."
@@ -295,50 +311,46 @@ export default function StockCountScreen() {
             onClear={() => setItem(null)}
           />
         </FormCard>
-        <View style={styles.cta}>
-          <Button
-            label="Start counting"
-            block
-            disabled={!locationId || offline}
-            onPress={() => {
-              setStarted(true);
-              setScanning(true);
-            }}
-          />
-          {offline ? (
-            <AppText variant="caption" color="muted" style={styles.centre}>
-              Counting needs a connection.
-            </AppText>
-          ) : null}
-        </View>
-      </Screen>
+      </FormScreen>
     );
   }
 
   return (
-    <View style={[styles.flex, { backgroundColor: theme.ground }]}>
-      <Screen bottomInset={Spacing.xl}>
-        <Header title="Count stock" leading="back" />
-
-        <Card style={styles.summary}>
-          <AppText variant="eyebrow" color="muted">
-            {placeName}
-            {item ? ` · ${item.name}` : ''}
-          </AppText>
+    <View style={styles.flex}>
+      <FormScreen
+        title="Count stock"
+        leading="back"
+        submit={
+          missing.length > 0
+            ? {
+                label: selected.size > 0 ? `What happened to ${selected.size} selected?` : 'Select missing units',
+                disabled: selected.size === 0,
+                onPress: () => setActing(missing.filter((u) => selected.has(u.id))),
+              }
+            : undefined
+        }
+      >
+        <FormCard>
           {expected.isLoading ? (
-            <Skeleton width="50%" height={28} />
+            <Skeleton width="50%" height={32} />
           ) : expected.isError ? (
             <AppText color="critical">Couldn&apos;t load what should be here. Go back and try again.</AppText>
           ) : (
-            <>
-              <AppText variant="stat">
-                {result.counted.length} of {units.length}
+            <View style={styles.summary}>
+              <AppText variant="figure">
+                {result.counted.length} of {units.length} counted
               </AppText>
               <AppText variant="caption" color="muted">
-                counted · {result.missing.length} missing
-                {result.foundHere.length ? ` · ${result.foundHere.length} not recorded here` : ''}
+                {[
+                  [placeName, item?.name].filter(Boolean).join(', '),
+                  `${result.missing.length} missing`,
+                  result.foundHere.length ? `${result.foundHere.length} not recorded here` : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
               </AppText>
-            </>
+              <Bar ratio={units.length ? result.counted.length / units.length : 0} />
+            </View>
           )}
           <View style={styles.row}>
             <View style={styles.flex}>
@@ -348,14 +360,13 @@ export default function StockCountScreen() {
               <Button label="Start over" variant="ghost" onPress={restart} block />
             </View>
           </View>
-        </Card>
+        </FormCard>
 
-        <Card style={styles.section}>
-          <AppText variant="bodyStrong">Label won&apos;t scan?</AppText>
+        <FormCard title="Label won't scan?">
           <AppText variant="caption" color="muted">
             Type the characters printed under the code. The last few are enough.
           </AppText>
-          <View style={styles.entry}>
+          <View>
             {/* Remounted after each counted code: on Android, setting value to '' leaves the keyboard's
                 in-progress word in the native field, and the next code gets typed onto the end of it. */}
             <CodeEntry
@@ -371,21 +382,21 @@ export default function StockCountScreen() {
               message={typedMsg}
             />
           </View>
-        </Card>
+        </FormCard>
 
         {missing.length > 0 ? (
-          <Card
-            eyebrow={`Missing · ${missing.length}`}
-            rows
-            style={styles.section}
-            action={allSelected ? 'NONE' : 'ALL'}
-            onActionPress={() => setSelected(allSelected ? new Set() : new Set(missing.map((u) => u.id)))}
+          <FormCard
+            title={`Missing ${missing.length}`}
+            action={{
+              label: allSelected ? 'Select none' : 'Select all',
+              onPress: () => setSelected(allSelected ? new Set() : new Set(missing.map((u) => u.id))),
+            }}
           >
-            {missing.map((u, i) => {
+            {missing.map((u) => {
               const on = selected.has(u.id);
               const failed = resolved.get(u.id);
               return (
-                <View key={u.id} style={[styles.unit, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}>
+                <View key={u.id} style={styles.unit}>
                   <Pressable
                     onPress={() => toggle(u.id)}
                     accessibilityRole="checkbox"
@@ -402,7 +413,6 @@ export default function StockCountScreen() {
                   >
                     {on ? <Icon name="check" size={16} color="onPrimary" /> : null}
                   </Pressable>
-                  <IconTile name={categoryIcon(u.item.category)} tint="surfaceAlt" color="muted" size={32} />
                   <View style={styles.flex}>
                     <AppText variant="bodyStrong" numberOfLines={1}>
                       {u.item.name}
@@ -410,47 +420,41 @@ export default function StockCountScreen() {
                     <AppText variant="caption" color={failed && !failed.ok ? 'critical' : 'muted'} numberOfLines={2}>
                       {failed && !failed.ok
                         ? failed.message
-                        : `${codeTail(u.id)} · ${u.status === 'IN_USE' ? 'in use' : 'in storage'}`}
+                        : `${codeTail(u.id)}, ${u.status === 'IN_USE' ? 'in use' : 'in storage'}`}
                     </AppText>
                   </View>
                   <Button label="Action" variant="ghost" onPress={() => setActing([u])} />
                 </View>
               );
             })}
-          </Card>
+          </FormCard>
         ) : !expected.isLoading && units.length > 0 && result.missing.length === 0 ? (
-          <Card style={styles.section}>
-            <AppText variant="bodyStrong">Everything is here.</AppText>
-            <AppText variant="caption" color="muted">
-              Every unit the system expects at {placeName} was scanned.
-            </AppText>
-          </Card>
+          <Note
+            icon="check-circle"
+            tone="success"
+            title="Everything is here."
+            body={`Every unit the system expects at ${placeName} was scanned.`}
+          />
         ) : null}
 
         {result.foundHere.filter((s) => !resolved.get(s.id)?.ok).length > 0 ? (
-          <Card eyebrow="Found here, recorded elsewhere" rows style={styles.section}>
+          <FormCard title="Recorded elsewhere">
             {result.foundHere
               .filter((s) => !resolved.get(s.id)?.ok)
-              .map((s, i) => {
+              .map((s) => {
                 const where = s.unit?.houseAllocations?.[0]?.house?.name ?? 'the warehouse';
                 const failed = resolved.get(s.id);
                 return (
                   <View
                     key={s.id}
-                    style={[
-                      styles.unit,
-                      i > 0 && {
-                        borderTopWidth: 1,
-                        borderTopColor: theme.line,
-                      },
-                    ]}
+                    style={styles.unit}
                   >
                     <View style={styles.flex}>
                       <AppText variant="bodyStrong" numberOfLines={1}>
                         {s.unit?.purchase_item?.item.name ?? 'Unlinked code'}
                       </AppText>
                       <AppText variant="caption" color={failed && !failed.ok ? 'critical' : 'muted'} numberOfLines={2}>
-                        {failed && !failed.ok ? failed.message : `${codeTail(s.id)} · system says ${where}`}
+                        {failed && !failed.ok ? failed.message : `${codeTail(s.id)}, system says ${where}`}
                       </AppText>
                     </View>
                     <Button
@@ -462,13 +466,13 @@ export default function StockCountScreen() {
                   </View>
                 );
               })}
-          </Card>
+          </FormCard>
         ) : null}
 
         {result.notes.length > 0 ? (
-          <Card eyebrow="Also scanned" rows style={styles.section}>
-            {result.notes.map((s, i) => (
-              <View key={s.id} style={[styles.unit, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}>
+          <FormCard title="Also scanned">
+            {result.notes.map((s) => (
+              <View key={s.id} style={styles.unit}>
                 <View style={styles.flex}>
                   <AppText variant="bodyStrong" numberOfLines={1}>
                     {s.unit?.purchase_item?.item.name ?? codeTail(s.id)}
@@ -479,38 +483,30 @@ export default function StockCountScreen() {
                 </View>
               </View>
             ))}
-          </Card>
+          </FormCard>
         ) : null}
 
         {fixed.length > 0 ? (
-          <Card eyebrow={`Fixed · ${fixed.length}`} rows style={styles.section}>
-            {fixed.map((u, i) => {
+          <FormCard title={`Fixed ${fixed.length}`}>
+            {fixed.map((u) => {
               const name = names.get(u.id) ?? codeTail(u.id);
               return (
-                <View key={u.id} style={[styles.unit, i > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}>
+                <View key={u.id} style={styles.unit}>
                   <Icon name="check-circle" size={20} color="success" />
                   <View style={styles.flex}>
                     <AppText variant="bodyStrong" numberOfLines={1}>
                       {name}
                     </AppText>
                     <AppText variant="caption" color="muted">
-                      {codeTail(u.id)} · {u.label}
+                      {codeTail(u.id)}, {u.label}
                     </AppText>
                   </View>
                 </View>
               );
             })}
-          </Card>
+          </FormCard>
         ) : null}
-      </Screen>
-
-      {missing.length > 0 ? (
-        <SubmitBar
-          label={selected.size > 0 ? `What happened to ${selected.size} selected?` : 'Select missing units'}
-          disabled={selected.size === 0}
-          onPress={() => setActing(missing.filter((u) => selected.has(u.id)))}
-        />
-      ) : null}
+      </FormScreen>
 
       {scanning ? (
         <QrScanner
@@ -543,24 +539,17 @@ export default function StockCountScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  lead: { marginTop: Spacing.sm, marginBottom: Spacing.lg },
-  centre: { textAlign: 'center', marginTop: Spacing.sm },
-  cta: { marginTop: Spacing.lg },
-  summary: { marginTop: Spacing.md, gap: Spacing.xs },
-  row: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  section: { marginTop: Spacing.lg },
-  entry: { marginTop: Spacing.md },
+  summary: { gap: Spacing.sm },
+  row: { flexDirection: 'row', gap: Spacing.sm },
   unit: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
   },
   check: {
     width: 24,
     height: 24,
-    borderRadius: Radius.control / 2,
+    borderRadius: Spacing.xs,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',

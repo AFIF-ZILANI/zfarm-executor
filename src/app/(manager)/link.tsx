@@ -1,24 +1,28 @@
-import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, TextInput, View, StyleSheet } from 'react-native';
+import { Fragment, useEffect, useState } from 'react';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { useNetworkState } from 'expo-network';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePreventRemove } from 'expo-router';
 
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Card } from '@/components/ui/card';
-import { KpiTile } from '@/components/ui/kpi-tile';
-import { Button } from '@/components/ui/button';
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
-import { LedgerRow } from '@/components/ui/ledger-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AppText } from '@/components/ui/text';
-import { Icon, IconTile } from '@/components/ui/icon';
+import { Icon } from '@/components/ui/icon';
 import { QrScanner } from '@/components/ui/qr-scanner';
 import { BottleStrip } from '@/components/bottle-strip';
-import { FontFamily, Radius, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { ScanModeField, ScanResults } from '@/components/scan-parts';
+import { CodeRow, Note, OfflineNote, ScanModeField, ScanResults } from '@/components/scan-parts';
+import { FormCard } from '@/components/ui/form-card';
+import { ask } from '@/lib/ask';
+import { useProblems } from '@/lib/use-problems';
+import { FormScreen, HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import { NumberField } from '@/components/ui/number-field';
+import { Divider, HeroFigure, ListCard, Page, RowIcon, SectionHead } from '@/components/ui/page';
+import { WithSubmitBar } from '@/components/ui/submit-bar';
+import { TextField } from '@/components/ui/text-field';
+import { goBack } from '@/lib/nav';
 import { ApiError, apiFetch, useGetData, type Paginated } from '@/lib/api';
 import { codesNeeded } from '@/lib/lot-split';
 import { dayLabel, summarizeLots } from '@/lib/link-summary';
@@ -52,7 +56,6 @@ const lotDate = (p: PurchaseItem) => formatDate(p.purchase.purchase_date);
  * (already bound, wrong item, lot full, unknown code) only exist server-side.
  */
 export default function LinkItemsScreen() {
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const network = useNetworkState();
 
@@ -99,6 +102,7 @@ export default function LinkItemsScreen() {
   // every one of those bottles has a code.
   const settled = lot?.unit_count != null;
   const canLink = !full && cap !== null;
+  const { shown, attempt, check } = useProblems({ size: cap === null ? 'Enter how much one bottle holds.' : undefined });
   const [completing, setCompleting] = useState(false);
 
   const trimmed = query.trim();
@@ -142,11 +146,11 @@ export default function LinkItemsScreen() {
 
   const markComplete = () => {
     if (!lot || cap === null) return;
-    Alert.alert(
+    ask(
       'Mark lot complete?',
       `Locks ${lot.item.name} at ${cap} units. You won't be able to link more codes or change the split.`,
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: 'Go back', style: 'cancel' },
         {
           text: 'Mark complete',
           onPress: async () => {
@@ -159,7 +163,7 @@ export default function LinkItemsScreen() {
             } catch (e) {
               // 409 = someone (or a double tap) already locked it; the refresh below shows that.
               if (!(e instanceof ApiError && e.status === 409)) {
-                Alert.alert('Couldn’t mark complete', e instanceof Error ? e.message : 'Try again.');
+                ask('Couldn’t mark complete', e instanceof Error ? e.message : 'Try again.');
                 setCompleting(false);
                 return;
               }
@@ -200,295 +204,230 @@ export default function LinkItemsScreen() {
 
   if (!lot) {
     return (
-      <Screen>
-        <Header title="Link items" leading="back" />
-
-        {lotsLoading ? (
-          <View style={styles.list}>
-            <Skeleton height={104} />
-            <Skeleton height={104} />
-          </View>
-        ) : lotsFailed && !purchaseItems ? (
-          <View style={styles.list}>
-            <LoadFailed compact={false} what="the lots" onRetry={() => void refetchLots()} />
-          </View>
-        ) : trackedLots.length === 0 ? (
-          <View style={styles.list}>
-            <EmptyState
-              icon="package"
-              tint="surfaceAlt"
-              title="No QR-tracked lots."
-              body="Lots are recorded in the admin dashboard."
-            />
-          </View>
-        ) : (
-          <>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.kpiScroll}
-              contentContainerStyle={styles.kpiRow}
-            >
-              <View style={styles.kpiCard}>
-                <KpiTile
-                  icon="clock"
-                  tint="tintAmber"
-                  tone="warning"
-                  label="Pending lots"
-                  value={String(kpis.pendingCount)}
-                  note={
-                    kpis.notSplit === 0
-                      ? 'All sized'
-                      : `${kpis.notSplit} ${kpis.notSplit === 1 ? 'needs' : 'need'} a size`
-                  }
-                />
-              </View>
-              <View style={styles.kpiCard}>
-                <KpiTile
-                  icon="grid"
-                  tint="tintBlue"
-                  tone="info"
-                  label="Codes to link"
-                  value={String(kpis.codesToLink)}
-                  note="On sized lots"
-                />
-              </View>
-              <View style={styles.kpiCard}>
-                <KpiTile
-                  icon="trending-up"
-                  tint="tintGreen"
-                  tone="success"
-                  label="Linked today"
-                  value={String(kpis.linkedToday)}
-                  note={`Across ${kpis.lotsTouchedToday} ${kpis.lotsTouchedToday === 1 ? 'lot' : 'lots'}`}
-                />
-              </View>
-              <View style={styles.kpiCard}>
-                <KpiTile
+      <WithSubmitBar>
+        <Page
+          onRefresh={() => refetchLots()}
+          hero={
+            <>
+              <HeroTitle title="Link items" leading="back" onLeave={goBack} />
+              {trackedLots.length > 0 ? (
+                <Glass tone="hero" style={styles.heroCard}>
+                  <View style={styles.heroMain}>
+                    <AppText variant="hero" color="onHero">
+                      {kpis.codesToLink}
+                    </AppText>
+                    <AppText variant="caption" color="onHero">
+                      Codes to link
+                      {kpis.notSplit > 0
+                        ? `, and ${kpis.notSplit} ${kpis.notSplit === 1 ? 'lot needs' : 'lots need'} a bottle size`
+                        : ''}
+                    </AppText>
+                  </View>
+                  <View style={styles.heroLine} />
+                  <View style={styles.heroFigures}>
+                    <HeroFigure value={String(kpis.pendingCount)} label="Pending lots" />
+                    <HeroFigure value={String(kpis.linkedToday)} label="Linked today" />
+                    <HeroFigure value={`${kpis.completedCount} of ${kpis.totalLots}`} label="Lots done" />
+                  </View>
+                </Glass>
+              ) : null}
+            </>
+          }
+        >
+          {lotsLoading ? (
+            <View style={styles.list}>
+              <Skeleton height={104} />
+              <Skeleton height={104} />
+            </View>
+          ) : lotsFailed && !purchaseItems ? (
+            <View style={styles.list}>
+              <LoadFailed compact={false} what="the lots" onRetry={() => void refetchLots()} />
+            </View>
+          ) : trackedLots.length === 0 ? (
+            <View style={styles.list}>
+              <EmptyState
+                icon="package"
+                tint="surfaceAlt"
+                title="No QR-tracked lots."
+                body="Lots are recorded in the admin dashboard."
+              />
+            </View>
+          ) : (
+            <>
+              <SectionHead title="Pending" />
+              {pending.length === 0 ? (
+                <EmptyState
                   icon="check-circle"
                   tint="tintGreen"
-                  tone="success"
-                  label="Completed"
-                  value={String(kpis.completedCount)}
-                  note={`${kpis.completedCount} of ${kpis.totalLots} lots`}
-                  progress={kpis.totalLots === 0 ? 0 : kpis.completedCount / kpis.totalLots}
+                  title="Every lot is linked."
+                  body="Each bottle on every delivery has a code."
                 />
-              </View>
-            </ScrollView>
-
-            <View style={styles.sectionHead}>
-              <AppText variant="h2">Pending</AppText>
-              <AppText variant="caption" color="muted">
-                {kpis.pendingCount === 0 ? 'none' : `${kpis.pendingCount} to finish`}
-              </AppText>
-            </View>
-            {pending.length === 0 ? (
-              <EmptyState
-                icon="check-circle"
-                tint="tintGreen"
-                title="Every lot is linked."
-                body="Each bottle on every delivery has a code."
-              />
-            ) : (
-              <View style={styles.pendingList}>
-                {pending.map((p) => (
-                  <LotCard key={p.id} lot={p} linked={linkedOf(p)} onPress={() => choose(p)} />
-                ))}
-              </View>
-            )}
-
-            {recent.length > 0 && (
-              <>
-                <View style={styles.sectionHead}>
-                  <AppText variant="h2">Completed</AppText>
-                  <AppText variant="caption" color="muted">
-                    {kpis.completedCount > recent.length
-                      ? `latest ${recent.length} of ${kpis.completedCount}`
-                      : `${kpis.completedCount} so far`}
-                  </AppText>
-                </View>
-                <Card rows>
-                  {recent.map((p, i) => (
-                    <DoneRow key={p.id} lot={p} first={i === 0} />
+              ) : (
+                <ListCard>
+                  {pending.map((p, i) => (
+                    <Fragment key={p.id}>
+                      {i > 0 ? <Divider /> : null}
+                      <LotRow lot={p} linked={linkedOf(p)} onPress={() => choose(p)} />
+                    </Fragment>
                   ))}
-                </Card>
-              </>
-            )}
-          </>
-        )}
-      </Screen>
+                </ListCard>
+              )}
+
+              {recent.length > 0 && (
+                <>
+                  <SectionHead
+                    title="Completed"
+                    note={kpis.completedCount > recent.length ? `Latest ${recent.length}` : undefined}
+                  />
+                  <ListCard>
+                    {recent.map((p, i) => (
+                      <Fragment key={p.id}>
+                        {i > 0 ? <Divider /> : null}
+                        <DoneRow lot={p} />
+                      </Fragment>
+                    ))}
+                  </ListCard>
+                </>
+              )}
+            </>
+          )}
+        </Page>
+      </WithSubmitBar>
     );
   }
 
+  const readyToLock = full && !settled;
+
   return (
-    <Screen>
-      <Header title="Link items" leading="back" />
-
-      <View style={styles.lotHead}>
-        <IconTile name="package" tint="tintAmber" color="warning" />
-        <View style={styles.flex}>
-          <AppText variant="h2" numberOfLines={1}>
-            {lot.item.name}
-          </AppText>
-          <AppText variant="caption" color="muted">
-            {quantityLabel(lot)} · {lotDate(lot)} · …{lot.id.slice(-7)}
-          </AppText>
-        </View>
-      </View>
-
-      <Card style={styles.card}>
-        <View style={styles.countRow}>
-          <AppText variant="stat" color={full ? 'success' : 'ink'}>
-            {linkedTotal} / {cap ?? '—'}
-          </AppText>
-          <AppText variant="caption" color="muted">
-            {full ? 'all linked' : cap === null ? 'bottles — set the size' : `${cap - linkedTotal} left`}
-          </AppText>
-        </View>
-        <BottleStrip linked={linkedTotal} total={cap} height={12} />
-
-        {!settled ? (
-          <View style={styles.sizeRow}>
-            <View style={styles.flex}>
-              <AppText variant="bodyStrong">Bottle size</AppText>
-              <AppText variant="caption" color={size.trim() && cap === null ? 'critical' : 'muted'}>
-                {size.trim() && cap === null
-                  ? `${size} ${unitName} doesn't divide ${Number(lot.base_quantity)} ${unitName} evenly.`
-                  : linkedTotal > 0
-                    ? `${linkedTotal} already linked. How much does one bottle hold?`
-                    : `How much one bottle holds. Fixes the split at the first link.`}
-              </AppText>
-            </View>
-            <View style={[styles.sizeField, { backgroundColor: theme.surfaceAlt, borderColor: theme.line }]}>
-              <TextInput
-                value={size}
-                onChangeText={setSize}
-                placeholder="1"
-                placeholderTextColor={theme.muted}
-                keyboardType="decimal-pad"
-                style={[styles.sizeInput, { color: theme.ink }]}
-              />
-              <AppText variant="caption" color="muted">
-                {unitName}
-              </AppText>
-            </View>
+    <FormScreen
+      title="Link items"
+      leading="back"
+      attempt={attempt}
+      submit={
+        offline || (full && settled)
+          ? undefined
+          : readyToLock
+            ? { label: 'Mark lot complete', icon: 'lock', onPress: markComplete, loading: completing }
+            : {
+                label: 'Scan codes',
+                icon: 'camera',
+                onPress: () => {
+                  if (!check()) return;
+                  // Another phone may have linked some since this lot was loaded.
+                  void queryClient.invalidateQueries({ queryKey: ['purchase-items'] });
+                  setScanning(true);
+                },
+                secondary: canLink
+                  ? { label: manual ? 'Hide typing' : 'Type a code instead', onPress: () => setManual((m) => !m) }
+                  : undefined,
+              }
+      }
+    >
+      <FormCard>
+        <View style={styles.lotHead}>
+          <RowIcon icon="package" />
+          <View style={styles.flex}>
+            <AppText variant="bodyStrong">{lot.item.name}</AppText>
+            <AppText variant="caption" color="muted">
+              {quantityLabel(lot)} · {lotDate(lot)} · …{lot.id.slice(-7)}
+            </AppText>
           </View>
-        ) : (
-          <AppText variant="caption" color="muted" style={styles.split}>
-            Split into {lot.unit_count} × {Number((Number(lot.base_quantity) / lot.unit_count!).toFixed(2))} {unitName}
-          </AppText>
+        </View>
+
+        <View style={styles.progress}>
+          <View style={styles.countRow}>
+            <AppText variant="hero" color={full ? 'success' : 'ink'}>
+              {linkedTotal}
+              {cap === null ? '' : ` of ${cap}`}
+            </AppText>
+            <AppText variant="caption" color="muted">
+              {full ? 'all linked' : cap === null ? 'linked' : `${cap - linkedTotal} left`}
+            </AppText>
+          </View>
+          <BottleStrip linked={linkedTotal} total={cap} height={8} />
+          {settled ? (
+            <AppText variant="caption" color="muted">
+              Split into {lot.unit_count} × {Number((Number(lot.base_quantity) / lot.unit_count!).toFixed(2))} {unitName}
+            </AppText>
+          ) : null}
+        </View>
+
+        {settled ? null : (
+          <NumberField
+            label="Bottle size"
+            value={size}
+            onChangeText={setSize}
+            unit={unitName}
+            error={
+              size.trim() && cap === null
+                ? `${size} ${unitName} doesn't divide ${Number(lot.base_quantity)} ${unitName} evenly.`
+                : shown.size
+            }
+            helper={
+              linkedTotal > 0
+                ? `${linkedTotal} already linked. How much does one bottle hold?`
+                : 'How much one bottle holds. Fixes the split at the first link.'
+            }
+          />
         )}
-      </Card>
+      </FormCard>
 
       {offline ? (
-        <View style={[styles.offline, { backgroundColor: theme.tintRed }]}>
-          <Icon name="wifi-off" size={20} color="critical" />
-          <View style={styles.flex}>
-            <AppText variant="bodyStrong">Linking needs a connection.</AppText>
-            <AppText variant="caption" color="muted">
-              Each code is checked against the server as you scan. Everything
-              else in the app still works offline.
-            </AppText>
-          </View>
-        </View>
-      ) : full && !settled ? (
-        <View style={styles.actions}>
-          <View style={[styles.offline, styles.noTopMargin, { backgroundColor: theme.tintGreen }]}>
-            <Icon name="check-circle" size={20} color="success" />
-            <View style={styles.flex}>
-              <AppText variant="bodyStrong">
-                {cap === 1 ? 'The only unit is linked.' : `All ${cap} units are linked.`}
-              </AppText>
-              <AppText variant="caption" color="muted">
-                Mark the lot complete to lock it: no more codes, no resizing.
-              </AppText>
-            </View>
-          </View>
-          <Button label="Mark lot complete" icon="lock" onPress={markComplete} loading={completing} />
-        </View>
+        <OfflineNote what="Linking" />
+      ) : readyToLock ? (
+        <Note
+          icon="check-circle"
+          tone="success"
+          title={cap === 1 ? 'The only unit is linked.' : `All ${cap} units are linked.`}
+          body="Mark the lot complete to lock it: no more codes, no resizing."
+        />
       ) : full ? (
-        <View style={[styles.offline, { backgroundColor: theme.tintGreen }]}>
-          <Icon name="check-circle" size={20} color="success" />
-          <View style={styles.flex}>
-            <AppText variant="bodyStrong">This lot is complete — {linkedTotal} linked.</AppText>
-            <AppText variant="caption" color="muted">
-              It is locked: no more codes, no resizing. Go back to link another delivery.
-            </AppText>
-          </View>
-        </View>
-      ) : !canLink ? null : (
-        <View style={styles.actions}>
-          <View style={styles.modeField}>
+        <Note
+          icon="check-circle"
+          tone="success"
+          title={`This lot is complete, with ${linkedTotal} linked.`}
+          body="It is locked: no more codes, no resizing. Go back to link another delivery."
+        />
+      ) : canLink ? (
+        <>
+          {manual ? (
+            <FormCard title="Type a code">
+              <TextField
+                label="Code"
+                value={query}
+                onChangeText={setQuery}
+                placeholder="e.g. a3f9"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus
+                helper="For a torn or unreadable label. Part of the code is enough."
+              />
+              {trimmed.length < MIN_QUERY ? null : unitsLoading ? (
+                <Skeleton height={40} />
+              ) : unitsFailed && !units ? (
+                <LoadFailed what="matching codes" onRetry={() => void refetchUnits()} />
+              ) : (units?.results.length ?? 0) === 0 ? (
+                <AppText variant="caption" color="muted">
+                  No printed, unlinked code matches that. Try fewer characters.
+                </AppText>
+              ) : (
+                units?.results.map((u) => (
+                  <CodeRow
+                    key={u.id}
+                    icon="box"
+                    title={`…${u.id.slice(-7)}`}
+                    note="Printed, not linked yet"
+                    onPress={() => void bindManually(u.id)}
+                  />
+                ))
+              )}
+            </FormCard>
+          ) : null}
+          <FormCard>
             <ScanModeField value={mode} onChange={setMode} />
-          </View>
-          <Button
-            label="Scan codes"
-            icon="camera"
-            onPress={() => {
-              // Another phone may have linked some since this lot was loaded.
-              void queryClient.invalidateQueries({ queryKey: ['purchase-items'] });
-              setScanning(true);
-            }}
-          />
-          <Button
-            variant="ghost"
-            label={manual ? 'Hide manual entry' : 'Type a code instead'}
-            onPress={() => setManual((m) => !m)}
-            block
-          />
-        </View>
-      )}
-
-      {manual && !offline && canLink && (
-        <Card style={styles.card}>
-          <AppText variant="eyebrow" color="muted">
-            Find a unit by code
-          </AppText>
-          <View
-            style={[styles.search, { backgroundColor: theme.surfaceAlt, borderColor: theme.line }]}
-          >
-            <Icon name="search" size={20} color="muted" />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="a3f9"
-              placeholderTextColor={theme.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoFocus
-              style={[styles.searchInput, { color: theme.ink }]}
-            />
-          </View>
-          <AppText variant="caption" color="muted">
-            For a torn or unreadable label. Partial codes work.
-          </AppText>
-
-          {trimmed.length >= MIN_QUERY &&
-            (unitsLoading ? (
-              <Skeleton height={36} />
-            ) : unitsFailed && !units ? (
-              <LoadFailed what="matching codes" onRetry={() => void refetchUnits()} />
-            ) : (units?.results.length ?? 0) === 0 ? (
-              <AppText variant="caption" color="muted">
-                No printed, unlinked code matches that — try fewer characters.
-              </AppText>
-            ) : (
-              units?.results.map((u, i) => (
-                <LedgerRow
-                  key={u.id}
-                  gutterNode={<IconTile name="box" tint="surfaceAlt" color="muted" size={32} />}
-                  last={i === (units?.results.length ?? 0) - 1}
-                  onPress={() => void bindManually(u.id)}
-                >
-                  <AppText variant="data">…{u.id.slice(-7)}</AppText>
-                  <AppText variant="caption" color="muted">
-                    {u.status.toLowerCase()}
-                  </AppText>
-                </LedgerRow>
-              ))
-            ))}
-        </Card>
-      )}
+          </FormCard>
+        </>
+      ) : null}
 
       <ScanResults rows={session.rows} done="linked" />
 
@@ -508,16 +447,15 @@ export default function LinkItemsScreen() {
         remaining={cap === null ? null : Math.max(0, cap - linkedTotal)}
         parallel={session.parallel}
       />
-    </Screen>
+    </FormScreen>
   );
 }
 
 /** A finished lot: what it was, how it split, and when its last code went in. */
-function DoneRow({ lot, first }: { lot: PurchaseItem; first: boolean }) {
-  const theme = useTheme();
+function DoneRow({ lot }: { lot: PurchaseItem }) {
   return (
-    <View style={[styles.doneRow, !first && { borderTopWidth: 1, borderTopColor: theme.line }]}>
-      <IconTile name="check" tint="tintGreen" color="success" size={32} />
+    <View style={styles.row}>
+      <RowIcon icon="check" tone="success" />
       <View style={styles.flex}>
         <AppText variant="bodyStrong" numberOfLines={1}>
           {lot.item.name}
@@ -536,99 +474,52 @@ function DoneRow({ lot, first }: { lot: PurchaseItem; first: boolean }) {
 }
 
 /** An open lot in the list: what it is, and how far along its bottles are. */
-function LotCard({ lot, linked, onPress }: { lot: PurchaseItem; linked: number; onPress: () => void }) {
+function LotRow({ lot, linked, onPress }: { lot: PurchaseItem; linked: number; onPress: () => void }) {
+  const theme = useTheme();
   const total = lot.unit_count;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${lot.item.name}, ${total === null ? 'not split yet' : `${linked} of ${total} linked`}`}
+      style={({ pressed }) => [styles.lotRow, pressed && { backgroundColor: theme.surfaceAlt }]}
     >
-      <Card>
-        <View style={styles.lotCardHead}>
-          <IconTile name="package" tint="tintAmber" color="warning" />
-          <View style={styles.flex}>
-            <AppText variant="bodyStrong" numberOfLines={1}>
-              {lot.item.name}
-            </AppText>
-            <AppText variant="caption" color="muted">
-              {quantityLabel(lot)} · {lotDate(lot)}
-            </AppText>
-          </View>
-          <Icon name="chevron-right" size={20} color="muted" />
+      <View style={styles.lotHead}>
+        <RowIcon icon="package" />
+        <View style={styles.flex}>
+          <AppText variant="bodyStrong" numberOfLines={1}>
+            {lot.item.name}
+          </AppText>
+          <AppText variant="caption" color="muted">
+            {quantityLabel(lot)} · {lotDate(lot)}
+          </AppText>
         </View>
+        <Icon name="chevron-right" size={20} color="muted" />
+      </View>
+      <View style={styles.progress}>
         <BottleStrip linked={linked} total={total} />
-        <AppText variant="caption" color="muted" style={styles.lotCardNote}>
+        <AppText variant="caption" color="muted">
           {total === null
             ? linked > 0
               ? `${linked} linked · set the bottle size to check it`
               : 'Not split yet · set the bottle size to start'
             : `${linked} of ${total} linked · ${total - linked} left`}
         </AppText>
-      </Card>
+      </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  list: { gap: Spacing.md, marginTop: Spacing.lg },
-  // Bleeds to the screen edges so the tiles slide under the padding instead of stopping at it.
-  kpiScroll: { marginHorizontal: -Spacing.xl, marginTop: Spacing.md },
-  kpiRow: { gap: Spacing.md, paddingHorizontal: Spacing.xl },
-  kpiCard: { width: 168 },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginTop: Spacing.xxl,
-    marginBottom: Spacing.md,
-  },
-  pendingList: { gap: Spacing.md },
-  doneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  card: { marginTop: Spacing.md, gap: Spacing.md },
-  lotCardHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginBottom: Spacing.md },
-  lotCardNote: { marginTop: Spacing.sm },
-  lotHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.sm },
+  list: { gap: Spacing.md, marginTop: Spacing.xxl },
+  heroCard: { marginTop: Spacing.xl },
+  heroMain: { padding: Spacing.md },
+  heroLine: { height: 1, marginHorizontal: Spacing.md, backgroundColor: 'rgba(196,220,250,0.32)' },
+  heroFigures: { flexDirection: 'row' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.md },
+  lotRow: { padding: Spacing.md, gap: Spacing.md },
+  lotHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  progress: { gap: Spacing.sm },
   countRow: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.sm },
-  split: { marginTop: Spacing.xs },
-  sizeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.sm },
-  sizeField: {
-    width: 112,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    height: 48,
-    borderWidth: 1,
-    borderRadius: Radius.control,
-    paddingHorizontal: Spacing.md,
-  },
-  sizeInput: { flex: 1, fontFamily: FontFamily.mono, fontSize: 17 },
-  modeField: { marginBottom: Spacing.md },
-  actions: { gap: Spacing.xs, marginTop: Spacing.md },
-  noTopMargin: { marginTop: 0, marginBottom: Spacing.sm },
-  offline: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    padding: Spacing.lg,
-    borderRadius: Radius.card,
-    marginTop: Spacing.md,
-  },
-  search: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    height: 56,
-    borderWidth: 1,
-    borderRadius: Radius.control,
-    paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.xs,
-  },
-  searchInput: { flex: 1, fontFamily: FontFamily.mono, fontSize: 15 },
 });

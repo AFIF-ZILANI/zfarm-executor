@@ -9,9 +9,10 @@ import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/session';
+import { useProblems } from '@/lib/use-problems';
 import { useQueuedSubmit } from '@/lib/use-queued-submit';
+import { useSave } from '@/lib/use-save';
 import type { Item } from '@/lib/types';
-import { goBack } from '@/lib/nav';
 
 type AlertType = 'FEED' | 'MEDICINE';
 type AlertLevel = 'INFO' | 'WARNING' | 'CRITICAL';
@@ -52,17 +53,16 @@ export default function FlagStockScreen() {
   const [title, setTitle] = useState('');
   const [titleTouched, setTitleTouched] = useState(false);
   const [description, setDescription] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { saving, run } = useSave();
 
-  const isValid = title.trim() !== '';
+  const { shown, attempt, check } = useProblems({ title: title.trim() ? undefined : 'Pick an item above, or write what is low.' });
 
   const handleSubmit = async () => {
-    if (!employee) return;
-    setSubmitting(true);
-    try {
-      const raisedBy = `Raised by ${employee.profile.name}`;
-      const body = description.trim() ? `${raisedBy}. ${description.trim()}` : raisedBy;
-      const queued = await submit({
+    if (!check() || !employee) return;
+    const raisedBy = `Raised by ${employee.profile.name}`;
+    const body = description.trim() ? `${raisedBy}. ${description.trim()}` : raisedBy;
+    await run('Sending…', 'Sent', () =>
+      submit({
         endpoint: '/alerts',
         body: {
           title: title.trim(),
@@ -73,23 +73,20 @@ export default function FlagStockScreen() {
           // they get a sentence and have to go find the item.
           ...(item && { related_id: item.id }),
         },
-      });
-      if (queued) goBack();
-    } finally {
-      setSubmitting(false);
-    }
+      }),
+    );
   };
 
   return (
     <FormScreen
       title="Flag low stock"
       hint="Tell the managers an item is running out. They see it in their alerts."
+      attempt={attempt}
       dirty={!!item || !!title || !!description}
       submit={{
         label: VERB[level],
         onPress: handleSubmit,
-        disabled: !isValid,
-        loading: submitting,
+        saving,
       }}
     >
       <FormCard title="Which item">
@@ -127,6 +124,7 @@ export default function FlagStockScreen() {
         <TextField
           label="Title"
           value={title}
+          error={shown.title}
           onChangeText={(t) => {
             setTitle(t);
             setTitleTouched(true);

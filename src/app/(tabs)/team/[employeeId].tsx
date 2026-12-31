@@ -1,31 +1,33 @@
+/** @jsxImportSource nativewind */
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 
-import { TaskItem, ScoreItem } from '@/components/member-sections';
-import { InfoCard, InfoRow, ProfileHeader, openLink } from '@/components/profile-parts';
+import { InfoRow, openLink } from '@/components/profile-parts';
+import { ScoreRow } from '@/components/score-row';
+import { TaskRow } from '@/components/task-row';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Card, StatCard } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Header } from '@/components/ui/header';
-import { IconTile } from '@/components/ui/icon';
-import { Screen } from '@/components/ui/screen';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import type { IconName } from '@/components/ui/icon';
+import { Divider, HeroFigure, HeroRule, ListCard, MoreRow, Page, SectionHead, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AppText } from '@/components/ui/text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { useGetData, type Paginated } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { monthRange } from '@/lib/farm';
-import { formatSignedPoints } from '@/lib/format';
-import { formatDate as formatProfileDate } from '@/lib/profile-format';
-import { groupTasks } from '@/lib/tasks-view';
+import { formatSignedPoints, formatTime } from '@/lib/format';
+import { goBack } from '@/lib/nav';
+import { formatDate, roleLabel, statusLabel } from '@/lib/profile-format';
+import { dueLabel, groupTasks } from '@/lib/tasks-view';
 import type { Employee, ScoreEntry, TaskAssignment } from '@/lib/types';
 import { useNow } from '@/lib/use-now';
 
-const REFRESH_TIMEOUT_MS = 6000;
-
 const SHOWN = 4;
+
+type About = { label: string; value: string | null; icon?: IconName; url?: string };
 
 /**
  * docs/layout/13-employee-detail.md — one person: who they are, what is on their plate, and their record.
@@ -37,12 +39,10 @@ const SHOWN = 4;
  */
 export default function EmployeeDetailScreen() {
   const { employeeId } = useLocalSearchParams<{ employeeId: string }>();
-  const theme = useTheme();
   const { employee: actor } = useSession();
   // Held in state: new Date() during render is impure, and the day's bounds need one stable "now".
   const [now] = useNow();
   const { from, to } = monthRange(now);
-  const [refreshing, setRefreshing] = useState(false);
   const [allTasks, setAllTasks] = useState(false);
   const [allScores, setAllScores] = useState(false);
 
@@ -75,10 +75,10 @@ export default function EmployeeDetailScreen() {
   const finished = doneToday.data?.results ?? [];
   // Everything assigned, in the order a manager cares about: late, due today, coming up, then finished today.
   const assigned = [
-    ...groups.overdue.map((task) => ({ task, tone: 'overdue' as const })),
-    ...groups.today.map((task) => ({ task, tone: 'open' as const })),
-    ...groups.later.map((task) => ({ task, tone: 'open' as const })),
-    ...finished.map((task) => ({ task, tone: 'done' as const })),
+    ...groups.overdue.map((task) => ({ task, state: 'overdue' as const })),
+    ...groups.today.map((task) => ({ task, state: 'open' as const })),
+    ...groups.later.map((task) => ({ task, state: 'open' as const })),
+    ...finished.map((task) => ({ task, state: 'done' as const })),
   ];
   const todayTotal = groups.today.length + finished.length;
   const openCount = groups.overdue.length + groups.today.length + groups.later.length;
@@ -86,214 +86,177 @@ export default function EmployeeDetailScreen() {
 
   const entries = scores.data?.results ?? [];
   const points = entries.reduce((sum, e) => sum + e.points, 0);
-  const pointsColor = points > 0 ? 'success' : points < 0 ? 'critical' : 'ink';
-  const hasOverdue = groups.overdue.length > 0;
   const onProbation = employee?.employment_status === 'PROBATION' && !!employee.probation_end_date;
 
   const assign = () => router.push(`/assign?employee_id=${employeeId}` as Href);
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      // Offline, refetches are paused and never settle: don't wait for them forever.
-      await Promise.race([
-        Promise.allSettled([person.refetch(), pending.refetch(), doneToday.refetch(), scores.refetch()]),
-        new Promise((resolve) => setTimeout(resolve, REFRESH_TIMEOUT_MS)),
-      ]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () =>
+    Promise.allSettled([person.refetch(), pending.refetch(), doneToday.refetch(), scores.refetch()]);
 
-  return (
-    <Screen
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
-      }
-    >
-      <Header title={employee?.profile.name ?? 'Employee'} leading="back" />
-
-      {person.isLoading ? (
-        <View style={styles.skeletons}>
-          <Skeleton height={180} />
-          <Skeleton height={56} />
-        </View>
-      ) : person.isError || !employee ? (
-        <Card style={styles.card}>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load this person."
-            action={{ label: 'Retry', onPress: () => void person.refetch() }}
-          />
-        </Card>
-      ) : (
-        <>
-          <ProfileHeader employee={employee} />
-
-          {/* Rate is primary: it's the action that decays if it isn't instant. */}
-          <View style={styles.actions}>
-            <View style={styles.flex}>
-              <Button
-                label="Rate"
-                icon="award"
-                onPress={() => router.push(`/score?employee_id=${employeeId}` as Href)}
-              />
-            </View>
-            <View style={styles.flex}>
-              <Button variant="secondary" label="Assign" icon="plus" onPress={assign} block />
-            </View>
-          </View>
-
-          <View style={styles.statRow}>
-            <StatCard
-              value={formatSignedPoints(points)}
-              eyebrow={`Points · ${now.toLocaleDateString(undefined, { month: 'short' })}`}
-              tint="tintAmber"
-              valueColor={pointsColor}
-              icon={<IconTile name="award" tint="tintAmber" color="warning" size={32} />}
-            />
-            <StatCard
-              value={`${finished.length}/${todayTotal}`}
-              eyebrow="Done today"
-              tint="tintBlue"
-              icon={<IconTile name="check-circle" tint="tintBlue" color="info" size={32} />}
-            />
-            <StatCard
-              value={String(groups.overdue.length)}
-              eyebrow="Overdue"
-              tint={hasOverdue ? 'tintRed' : 'tintGreen'}
-              valueColor={hasOverdue ? 'critical' : 'success'}
-              icon={
-                <IconTile
-                  name={hasOverdue ? 'alert-triangle' : 'check'}
-                  tint={hasOverdue ? 'tintRed' : 'tintGreen'}
-                  color={hasOverdue ? 'critical' : 'success'}
-                  size={32}
-                />
-              }
-            />
-          </View>
-
-          <View style={styles.sectionHead}>
-            <AppText variant="eyebrow" color="muted">
-              Assigned tasks{assigned.length > 0 ? ` · ${openCount} open` : ''}
-            </AppText>
-            <Pressable onPress={assign} accessibilityRole="button" hitSlop={Spacing.md}>
-              <AppText variant="label" color="primary">
-                Assign
-              </AppText>
-            </Pressable>
-          </View>
-          {assigned.length === 0 ? (
-            <Card style={styles.card}>
-              <EmptyState
-                compact
-                icon="check-circle"
-                tint="tintGreen"
-                title="Nothing assigned."
-                action={{ label: 'Assign a task', onPress: assign }}
-              />
-            </Card>
+  if (!employee) {
+    return (
+      <Page hero={<HeroTitle title="Employee" leading="back" onLeave={goBack} />} onRefresh={refresh}>
+        <StateCard>
+          {person.isError ? (
+            <LoadFailed what="this person" onRetry={() => void person.refetch()} />
           ) : (
-            <View style={styles.list}>
-              {shownTasks.map(({ task, tone }) => (
-                <TaskItem key={task.id} task={task} tone={tone} now={now} />
+            <View className="gap-6 p-4">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} height={48} />
               ))}
-              {assigned.length > SHOWN ? (
-                <Pressable onPress={() => setAllTasks((v) => !v)} accessibilityRole="button" style={styles.more}>
-                  <AppText variant="label" color="primary">
-                    {allTasks ? 'Show less' : `Show all ${assigned.length}`}
-                  </AppText>
-                </Pressable>
-              ) : null}
             </View>
           )}
+        </StateCard>
+      </Page>
+    );
+  }
 
-          <View style={styles.sectionHead}>
-            <AppText variant="eyebrow" color="muted">
-              Points · {now.toLocaleDateString(undefined, { month: 'long' })}
-            </AppText>
-            {entries.length > 0 ? (
-              <AppText variant="figure" color={pointsColor}>
-                {formatSignedPoints(points)}
-              </AppText>
-            ) : null}
+  const { profile } = employee;
+  const joined = formatDate(employee.joining_date);
+  const month = now.toLocaleDateString(undefined, { month: 'long' });
+  // Until the first answer a count is unknown, not zero.
+  const figure = (value: string, known: boolean) => (known ? value : '–');
+  const about: About[] = [
+    { label: 'Mobile', value: profile.mobile, icon: 'phone', url: `tel:${profile.mobile}` },
+    ...(profile.email
+      ? [{ label: 'Email', value: profile.email, icon: 'mail', url: `mailto:${profile.email}` } satisfies About]
+      : []),
+    ...(joined ? [{ label: 'Joined', value: joined }] : []),
+    ...(onProbation ? [{ label: 'Probation ends', value: formatDate(employee.probation_end_date as string) }] : []),
+  ];
+
+  const hero = (
+    <>
+      <HeroTitle
+        title={profile.name}
+        subtitle={[roleLabel(employee.role), statusLabel(employee.employment_status)].filter(Boolean).join(', ')}
+        leading="back"
+        onLeave={goBack}
+        action={<Avatar name={profile.name} uri={profile.avatar?.image_url} size={56} />}
+      />
+      <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+        <View className="flex-row">
+          <HeroFigure value={figure(String(groups.overdue.length), !!pending.data)} label="Overdue" />
+          <HeroRule />
+          <HeroFigure
+            value={figure(`${finished.length}/${todayTotal}`, !!pending.data && !!doneToday.data)}
+            label="Done today"
+          />
+          <HeroRule />
+          <HeroFigure value={figure(formatSignedPoints(points), !!scores.data)} label="Points" />
+        </View>
+      </Glass>
+    </>
+  );
+
+  return (
+    <Page hero={hero} onRefresh={refresh}>
+      {/* Rate is primary: it's the action that decays if it isn't instant. */}
+      <View className="mt-6 flex-row gap-4">
+        <View className="flex-1">
+          <Button label="Rate" icon="award" onPress={() => router.push(`/score?employee_id=${employeeId}` as Href)} />
+        </View>
+        <View className="flex-1">
+          <Button variant="secondary" label="Assign" icon="plus" onPress={assign} block tall />
+        </View>
+      </View>
+
+      <SectionHead title="Tasks" note={assigned.length ? `${openCount} open` : undefined} />
+      <ListCard>
+        {pending.isError && !pending.data ? (
+          <LoadFailed what="their tasks" onRetry={() => void pending.refetch()} />
+        ) : !pending.data ? (
+          <View className="gap-6 p-4">
+            <Skeleton height={40} />
+            <Skeleton height={40} />
           </View>
-          {entries.length === 0 ? (
-            <Card style={styles.card}>
-              <EmptyState
-                compact
-                icon="award"
-                tint="tintAmber"
-                title="No entries this month."
-                body="Tap Rate to add one."
+        ) : assigned.length === 0 ? (
+          <EmptyState
+            compact
+            icon="check-circle"
+            tint="tintGreen"
+            title="Nothing assigned."
+            action={{ label: 'Assign a task', onPress: assign }}
+          />
+        ) : (
+          <>
+            {shownTasks.map(({ task, state }, i) => {
+              const day = dueLabel(task.due_at, now);
+              return (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  state={state}
+                  when={day ? formatTime(task.due_at) : 'No time'}
+                  note={state === 'done' ? 'Done' : day || undefined}
+                  onPress={state === 'done' ? undefined : () => router.push(`/tasks/${task.id}` as Href)}
+                  last={i === shownTasks.length - 1}
+                />
+              );
+            })}
+            {assigned.length > SHOWN ? (
+              <MoreRow
+                label={allTasks ? 'Show less' : `Show all ${assigned.length}`}
+                onPress={() => setAllTasks((v) => !v)}
               />
-            </Card>
-          ) : (
-            <View style={styles.list}>
-              {(allScores ? entries : entries.slice(0, SHOWN)).map((entry) => (
-                // "You" rather than the manager's own name: it's the difference between reading a record and auditing one.
-                <ScoreItem
-                  key={entry.id}
+            ) : null}
+          </>
+        )}
+      </ListCard>
+
+      <SectionHead title="Points" note={month} />
+      <ListCard>
+        {scores.isError && !scores.data ? (
+          <LoadFailed what="their points" onRetry={() => void scores.refetch()} />
+        ) : !scores.data ? (
+          <View className="gap-6 p-4">
+            <Skeleton height={40} />
+            <Skeleton height={40} />
+          </View>
+        ) : entries.length === 0 ? (
+          <EmptyState
+            compact
+            icon="award"
+            tint="tintAmber"
+            title="No entries this month."
+            body="Tap Rate to add one."
+          />
+        ) : (
+          <>
+            {(allScores ? entries : entries.slice(0, SHOWN)).map((entry, i) => (
+              <View key={entry.id}>
+                {i ? <Divider /> : null}
+                {/* "You" rather than the manager's own name: it's the difference between reading a record and
+                    auditing one. */}
+                <ScoreRow
                   entry={entry}
                   givenBy={entry.given_by_id === actor?.profile.id ? 'You' : (entry.given_by?.name ?? '')}
                 />
-              ))}
-              {entries.length > SHOWN ? (
-                <Pressable onPress={() => setAllScores((v) => !v)} accessibilityRole="button" style={styles.more}>
-                  <AppText variant="label" color="primary">
-                    {allScores ? 'Show less' : `Show all ${entries.length}`}
-                  </AppText>
-                </Pressable>
-              ) : null}
-            </View>
-          )}
-
-          <InfoCard title="Contact">
-            <InfoRow
-              label="Mobile"
-              value={employee.profile.mobile}
-              icon="phone"
-              onPress={() => openLink(`tel:${employee.profile.mobile}`)}
-              last={!employee.profile.email}
-            />
-            {employee.profile.email ? (
-              <InfoRow
-                label="Email"
-                value={employee.profile.email}
-                icon="mail"
-                onPress={() => openLink(`mailto:${employee.profile.email}`)}
-                last
+              </View>
+            ))}
+            {entries.length > SHOWN ? (
+              <MoreRow
+                label={allScores ? 'Show less' : `Show all ${entries.length}`}
+                onPress={() => setAllScores((v) => !v)}
               />
             ) : null}
-          </InfoCard>
+          </>
+        )}
+      </ListCard>
 
-          {onProbation ? (
-            <InfoCard title="Employment">
-              <InfoRow label="Probation ends" value={formatProfileDate(employee.probation_end_date as string)} last />
-            </InfoCard>
-          ) : null}
-        </>
-      )}
-    </Screen>
+      <SectionHead title="About" />
+      <ListCard>
+        {about.map(({ label, value, icon, url }, i) => (
+          <InfoRow
+            key={label}
+            label={label}
+            value={value}
+            icon={icon}
+            onPress={url ? () => openLink(url) : undefined}
+            last={i === about.length - 1}
+          />
+        ))}
+      </ListCard>
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { marginTop: Spacing.md },
-  skeletons: { gap: Spacing.md, marginTop: Spacing.md },
-  actions: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.md },
-  statRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  list: { gap: Spacing.sm, marginTop: Spacing.sm },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 28,
-    marginTop: Spacing.xl,
-  },
-  more: { alignItems: 'center', justifyContent: 'center', minHeight: 44 },
-});

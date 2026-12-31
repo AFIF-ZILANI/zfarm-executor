@@ -22,6 +22,7 @@ import { QueryClient, focusManager } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 
+import { AskHost } from '@/components/ui/ask-host';
 import { Colors, FontAssets } from '@/constants/theme';
 import ledger from '@/constants/ledger';
 import { SessionProvider, useSession } from '@/lib/session';
@@ -75,7 +76,7 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FontAssets);
 
   // The saved light/dark choice is applied before the first frame, so there is no flash of the
-  // wrong theme. loadAppearance never rejects (it falls back to "Match phone").
+  // wrong theme. loadAppearance never rejects (it falls back to the default, light).
   const [appearanceReady, setAppearanceReady] = useState(false);
   useEffect(() => {
     void loadAppearance().then((pref) => {
@@ -128,13 +129,14 @@ export default function RootLayout() {
 function RootStack() {
   useOutboxTriggers();
 
-  // Every screen draws its own 56dp <Header> (docs/layout/00-app-shell.md), so
+  // Every screen draws its own blue header (Page or FormScreen), so
   // the navigator's header is off everywhere — left on, it stacks a second bar
   // above each screen titled with the raw route name.
   return (
     <>
       <AuthGate />
       <Stack screenOptions={{ headerShown: false }} />
+      <AskHost />
     </>
   );
 }

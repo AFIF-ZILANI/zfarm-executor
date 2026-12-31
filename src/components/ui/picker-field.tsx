@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   TextInput,
@@ -12,8 +14,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
+import { useErrorField } from '@/components/ui/field-error';
 import { Icon } from '@/components/ui/icon';
-import { Radius, Size, Spacing, elevation } from '@/constants/theme';
+import { MinTouchTarget, Radius, Size, Spacing, elevation } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -68,6 +71,7 @@ export function PickerField<T>({
 }: PickerFieldProps<T>) {
   const theme = useTheme();
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const wrap = useErrorField(error);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -89,20 +93,23 @@ export function PickerField<T>({
   };
 
   return (
-    <View style={styles.wrap}>
+    <View ref={wrap} style={styles.wrap}>
       <AppText variant="eyebrow" color="muted">
         {label}
       </AppText>
 
       <Pressable
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          Keyboard.dismiss();
+          setOpen(true);
+        }}
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${value ? getLabel(value) : placeholder}`}
         style={[
           styles.field,
           {
-            backgroundColor: theme.surfaceAlt,
+            backgroundColor: theme.field,
             borderColor: error ? theme.critical : theme.line,
             borderWidth: error ? 2 : 1,
             opacity: disabled ? 0.5 : 1,
@@ -131,81 +138,95 @@ export function PickerField<T>({
         </AppText>
       ) : null}
 
-      <Modal visible={open} animationType="slide" onRequestClose={close} transparent>
-        <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Dismiss" />
-        <SafeAreaView
-          style={[styles.sheet, { backgroundColor: theme.surface }, elevation(scheme, 'sheet')]}
-          edges={['bottom']}
-        >
-          <View style={[styles.handle, { backgroundColor: theme.line }]} />
-          <View style={styles.sheetHeader}>
-            <AppText variant="h2">{label}</AppText>
-          </View>
-
-          {showSearch && (
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search…"
-              placeholderTextColor={theme.muted}
-              autoCorrect={false}
-              style={[
-                styles.search,
-                { color: theme.ink, backgroundColor: theme.surfaceAlt, borderColor: theme.line },
-              ]}
-            />
-          )}
-
-          {loading ? (
-            <ActivityIndicator style={styles.loading} color={theme.muted} />
-          ) : onRetry && options.length === 0 ? (
-            <View style={styles.empty}>
-              <AppText variant="body" color="muted">
-                {"Couldn't load the list. Check your connection."}
-              </AppText>
-              <Button variant="secondary" label="Try again" icon="refresh-cw" onPress={onRetry} block={false} />
+      <Modal
+        visible={open}
+        animationType="slide"
+        onRequestClose={close}
+        transparent
+        // Both, so the sheet reaches the real bottom edge instead of stopping above the phone's own bar.
+        statusBarTranslucent
+        navigationBarTranslucent
+      >
+        {/* Edge to edge, Android no longer lifts the window for the keyboard: this keeps the list above it. */}
+        <KeyboardAvoidingView behavior="padding" style={styles.flex}>
+          <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Dismiss" />
+          <SafeAreaView
+            style={[styles.sheet, { backgroundColor: theme.surface }, elevation(scheme, 'sheet')]}
+            edges={['bottom']}
+          >
+            <View style={[styles.handle, { backgroundColor: theme.line }]} />
+            <View style={styles.sheetHeader}>
+              <AppText variant="h2">{label}</AppText>
             </View>
-          ) : filtered.length === 0 ? (
-            <AppText variant="body" color="muted" style={styles.empty}>
-              {emptyLabel}
-            </AppText>
-          ) : (
-            <FlatList
-              data={filtered}
-              keyExtractor={getKey}
-              ItemSeparatorComponent={() => (
-                <View style={[styles.rule, { backgroundColor: theme.line }]} />
-              )}
-              renderItem={({ item }) => {
-                const selected = value !== null && getKey(item) === getKey(value);
-                const sub = getSubLabel?.(item);
-                return (
-                  <Pressable
-                    onPress={() => {
-                      onChange(item);
-                      close();
-                    }}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [
-                      styles.row,
-                      pressed && { backgroundColor: theme.surfaceAlt },
-                    ]}
-                  >
-                    <View style={styles.flex}>
-                      <AppText variant="bodyStrong">{getLabel(item)}</AppText>
+
+            {showSearch && (
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search…"
+                placeholderTextColor={theme.muted}
+                autoCorrect={false}
+                style={[
+                  styles.search,
+                  { color: theme.ink, backgroundColor: theme.field, borderColor: theme.line },
+                ]}
+              />
+            )}
+
+            {loading ? (
+              <ActivityIndicator style={styles.loading} color={theme.muted} />
+            ) : onRetry && options.length === 0 ? (
+              <View style={styles.empty}>
+                <AppText variant="body" color="muted">
+                  {"Couldn't load the list. Check your connection."}
+                </AppText>
+                <Button variant="secondary" label="Try again" icon="refresh-cw" onPress={onRetry} block={false} />
+              </View>
+            ) : filtered.length === 0 ? (
+              <AppText variant="body" color="muted" style={styles.empty}>
+                {emptyLabel}
+              </AppText>
+            ) : (
+              <FlatList
+                data={filtered}
+                keyExtractor={getKey}
+                // After a search, the first tap picks the row instead of only closing the keyboard.
+                keyboardShouldPersistTaps="handled"
+                ItemSeparatorComponent={() => (
+                  <View style={[styles.rule, { backgroundColor: theme.line }]} />
+                )}
+                renderItem={({ item }) => {
+                  const selected = value !== null && getKey(item) === getKey(value);
+                  const sub = getSubLabel?.(item);
+                  return (
+                    <Pressable
+                      onPress={() => {
+                        onChange(item);
+                        close();
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={({ pressed }) => [
+                        styles.row,
+                        selected && { backgroundColor: theme.primarySoft },
+                        pressed && { backgroundColor: theme.surfaceAlt },
+                      ]}
+                    >
+                      <AppText variant="body" color={selected ? 'primary' : 'ink'} numberOfLines={2} style={styles.flex}>
+                        {getLabel(item)}
+                      </AppText>
                       {sub ? (
-                        <AppText variant="caption" color="muted">
+                        <AppText variant="caption" color="muted" numberOfLines={2} style={styles.sub}>
                           {sub}
                         </AppText>
                       ) : null}
-                    </View>
-                    {selected ? <Icon name="check" size={20} color="primary" /> : null}
-                  </Pressable>
-                );
-              }}
-            />
-          )}
-        </SafeAreaView>
+                    </Pressable>
+                  );
+                }}
+              />
+            )}
+          </SafeAreaView>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -235,7 +256,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginTop: Spacing.sm,
   },
-  sheetHeader: { padding: Spacing.xl, paddingBottom: Spacing.md },
+  sheetHeader: { paddingHorizontal: Spacing.xl, paddingVertical: Spacing.sm },
   search: {
     minHeight: Size.input,
     borderWidth: 1,
@@ -245,15 +266,17 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
     fontSize: 16,
   },
+  // One line each, the detail at the right: a list to scan, at the smallest height a thumb can still hit.
   row: {
-    minHeight: Size.row,
+    minHeight: MinTouchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
     paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
-  rule: { height: 1, marginLeft: Spacing.xl },
+  sub: { maxWidth: '50%', textAlign: 'right' },
+  rule: { height: 1, marginHorizontal: Spacing.xl },
   loading: { padding: Spacing.xxl },
   empty: { padding: Spacing.xl, gap: Spacing.md },
 });

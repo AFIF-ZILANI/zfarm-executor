@@ -1,30 +1,23 @@
+/** @jsxImportSource nativewind */
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
-import { router, type Href } from 'expo-router';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import { View } from 'react-native';
+import { router } from 'expo-router';
 
-import { CycleBar } from '@/components/cycle-bar';
-import { Screen } from '@/components/ui/screen';
-import { Header } from '@/components/ui/header';
-import { Avatar } from '@/components/ui/avatar';
-import { Card, StatCard } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Icon, IconTile } from '@/components/ui/icon';
-import { ScoreChip } from '@/components/ui/score-chip';
+import { TeamRow } from '@/components/team-row';
+import { Chips } from '@/components/ui/chips';
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
+import { HeroTitle } from '@/components/ui/form-screen';
+import { Glass } from '@/components/ui/glass';
+import { HeroButton, HeroFigure, HeroRule, ListCard, Page, StateCard } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AppText } from '@/components/ui/text';
-import { Radius, Spacing, elevation } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
 import { useGetData, type Paginated } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { monthRange } from '@/lib/farm';
-import { humanise } from '@/lib/profile-format';
-import { countByFilter, filterTeam, summarizeTeam, taskStatusLine, type MemberStat, type TeamFilter } from '@/lib/team-view';
+import { goBack } from '@/lib/nav';
+import { countByFilter, filterTeam, summarizeTeam, type TeamFilter } from '@/lib/team-view';
 import type { Employee, ScoreEntry, TaskAssignment } from '@/lib/types';
 import { useNow } from '@/lib/use-now';
-
-const REFRESH_TIMEOUT_MS = 6000;
 
 const FILTERS: { value: TeamFilter; label: string }[] = [
   { value: 'ALL', label: 'All' },
@@ -39,69 +32,14 @@ const EMPTY_FILTER: Record<Exclude<TeamFilter, 'ALL'>, string> = {
   DONE: 'Nobody has finished all their tasks yet.',
 };
 
-/** One person: face, role, what is left of their day (with a bar), and their month's points. */
-function MemberCard({ stat }: { stat: MemberStat }) {
-  const theme = useTheme();
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
-  const { member } = stat;
-  const status = taskStatusLine(stat);
-
-  return (
-    <Animated.View entering={FadeIn.duration(200)}>
-      <Pressable
-        onPress={() => router.push(`/team/${member.id}` as Href)}
-        accessibilityRole="button"
-        accessibilityLabel={`${member.profile.name}, ${humanise(member.role)}, ${status.text}, ${stat.points} points this month`}
-        style={({ pressed }) => [
-          styles.member,
-          { backgroundColor: pressed ? theme.surfaceAlt : theme.surface },
-          elevation(scheme, 'card'),
-        ]}
-      >
-        <Avatar name={member.profile.name} uri={member.profile.avatar?.image_url} size={48} />
-        <View style={styles.flex}>
-          <AppText variant="bodyStrong" numberOfLines={1}>
-            {member.profile.name}
-          </AppText>
-          <View style={styles.meta}>
-            <AppText variant="caption" color="muted">
-              {humanise(member.role)} ·
-            </AppText>
-            <AppText variant="caption" color={status.tone}>
-              {status.text}
-            </AppText>
-          </View>
-          {stat.total > 0 ? (
-            <View style={styles.progress}>
-              <CycleBar progress={{ ratio: stat.done / stat.total, label: '', over: stat.overdue > 0 }} />
-              <AppText variant="caption" color="muted">
-                {stat.done} of {stat.total} done
-              </AppText>
-            </View>
-          ) : null}
-        </View>
-        <View style={styles.points}>
-          <ScoreChip points={stat.points} variant="figure" />
-          <AppText variant="caption" color="muted">
-            points
-          </AppText>
-        </View>
-        <Icon name="chevron-right" size={20} color="muted" />
-      </Pressable>
-    </Animated.View>
-  );
-}
-
 /** docs/layout/12-team.md — who's working, and how they're doing. Most overdue first: a manager scanning
  *  this is looking for the person who is behind, and alphabetical order hides them in the middle. */
 export default function TeamScreen() {
-  const theme = useTheme();
   const { employee: actor } = useSession();
   // Held in state: new Date() during render is impure, and the overdue test needs one stable "now".
   const [now] = useNow();
   const { from, to } = monthRange(now);
   const [filter, setFilter] = useState<TeamFilter>('ALL');
-  const [refreshing, setRefreshing] = useState(false);
 
   const employees = useGetData<Paginated<Employee>>('/employees?limit=100', ['employees', 'all']);
 
@@ -133,80 +71,46 @@ export default function TeamScreen() {
   const counts = countByFilter(summary.members);
   const shown = filterTeam(summary.members, filter);
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      // Offline, refetches are paused and never settle: don't wait for them forever.
-      await Promise.race([
-        Promise.allSettled([employees.refetch(), tasks.refetch(), scores.refetch()]),
-        new Promise((resolve) => setTimeout(resolve, REFRESH_TIMEOUT_MS)),
-      ]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () => Promise.allSettled([employees.refetch(), tasks.refetch(), scores.refetch()]);
 
-  const hasOverdue = summary.overdue > 0;
-
-  return (
-    <Screen
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.primary} />
-      }
-    >
-      <Header
+  // Until the first answer a count is unknown, not zero.
+  const figure = (value: string) => (employees.data && tasks.data ? value : '–');
+  const hero = (
+    <>
+      <HeroTitle
         title="Team"
         leading="back"
-        action={{ icon: 'user-plus', label: 'Assign a task', onPress: () => router.push('/assign') }}
+        onLeave={goBack}
+        action={<HeroButton icon="user-plus" label="Assign a task" onPress={() => router.push('/assign')} />}
       />
-
-      <View style={styles.statRow}>
-        <StatCard
-          value={String(summary.onShift)}
-          eyebrow="On shift"
-          tint="tintGreen"
-          icon={<IconTile name="users" tint="tintGreen" color="success" size={32} />}
-        />
-        <StatCard
-          value={`${summary.done}/${summary.total}`}
-          eyebrow="Tasks done"
-          tint="tintBlue"
-          icon={<IconTile name="check-circle" tint="tintBlue" color="info" size={32} />}
-        />
-        <StatCard
-          value={String(summary.overdue)}
-          eyebrow="Overdue"
-          tint={hasOverdue ? 'tintRed' : 'tintGreen'}
-          valueColor={hasOverdue ? 'critical' : 'success'}
-          icon={
-            <IconTile
-              name={hasOverdue ? 'alert-triangle' : 'check'}
-              tint={hasOverdue ? 'tintRed' : 'tintGreen'}
-              color={hasOverdue ? 'critical' : 'success'}
-              size={32}
-            />
-          }
-        />
-      </View>
-
-      {employees.isLoading ? (
-        <View style={styles.list}>
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} height={88} />
-          ))}
+      <Glass tone="hero" style={{ marginTop: Spacing.xxl }}>
+        <View className="flex-row">
+          <HeroFigure value={figure(String(summary.overdue))} label="Overdue" />
+          <HeroRule />
+          <HeroFigure value={figure(`${summary.done}/${summary.total}`)} label="Tasks done" />
+          <HeroRule />
+          <HeroFigure value={figure(String(summary.onShift))} label="On shift" />
         </View>
-      ) : employees.isError ? (
-        <Card style={styles.card}>
-          <EmptyState
-            compact
-            icon="alert-circle"
-            tint="tintRed"
-            title="Couldn't load the team."
-            action={{ label: 'Retry', onPress: () => void employees.refetch() }}
-          />
-        </Card>
+      </Glass>
+    </>
+  );
+
+  return (
+    <Page hero={hero} onRefresh={refresh}>
+      {employees.isError && !employees.data ? (
+        <StateCard>
+          <LoadFailed what="the team" onRetry={() => void employees.refetch()} />
+        </StateCard>
+      ) : !employees.data ? (
+        <StateCard>
+          <View className="gap-6 p-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} height={48} />
+            ))}
+          </View>
+        </StateCard>
       ) : summary.members.length === 0 ? (
-        <Card style={styles.card}>
+        <StateCard>
           <EmptyState
             compact
             icon="users"
@@ -214,80 +118,30 @@ export default function TeamScreen() {
             title="No employees yet."
             body="People are added in the admin dashboard."
           />
-        </Card>
+        </StateCard>
       ) : (
         <>
-          <View style={styles.chips}>
-            {FILTERS.map((f) => {
-              const on = filter === f.value;
-              return (
-                <Pressable
-                  key={f.value}
-                  onPress={() => setFilter(f.value)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${f.label}, ${counts[f.value]}`}
-                  style={[
-                    styles.chip,
-                    { backgroundColor: on ? theme.primary : theme.surface, borderColor: on ? theme.primary : theme.line },
-                  ]}
-                >
-                  <AppText variant="label" color={on ? 'onPrimary' : 'inkSoft'}>
-                    {f.label}
-                  </AppText>
-                  <AppText variant="data" color={on ? 'onPrimary' : 'muted'}>
-                    {counts[f.value]}
-                  </AppText>
-                </Pressable>
-              );
-            })}
+          <View className="my-6">
+            <Chips
+              options={FILTERS.map((f) => ({ ...f, count: counts[f.value] }))}
+              value={filter}
+              onChange={setFilter}
+            />
           </View>
-
-          {shown.length === 0 ? (
-            <Card style={styles.card}>
+          <ListCard>
+            {shown.length === 0 ? (
               <EmptyState
                 compact
                 icon="check-circle"
                 tint="tintGreen"
                 title={filter === 'ALL' ? 'Nobody yet.' : EMPTY_FILTER[filter]}
               />
-            </Card>
-          ) : (
-            <View style={styles.list}>
-              {shown.map((stat) => (
-                <MemberCard key={stat.member.id} stat={stat} />
-              ))}
-            </View>
-          )}
+            ) : (
+              shown.map((stat, i) => <TeamRow key={stat.member.id} stat={stat} last={i === shown.length - 1} />)
+            )}
+          </ListCard>
         </>
       )}
-    </Screen>
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  statRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
-  card: { marginTop: Spacing.md },
-  list: { gap: Spacing.sm, marginTop: Spacing.md },
-  chips: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    minHeight: 40,
-    paddingHorizontal: Spacing.md,
-    borderWidth: 1,
-    borderRadius: Radius.pill,
-  },
-  member: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    padding: Spacing.lg,
-    borderRadius: Radius.card,
-  },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
-  progress: { marginTop: Spacing.sm, gap: 4 },
-  points: { alignItems: 'flex-end', minWidth: 56 },
-});
