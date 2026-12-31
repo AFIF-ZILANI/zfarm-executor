@@ -31,11 +31,9 @@ export function StockChange({ rows }: { rows: StockChangeRow[] }) {
                 {r.name}
               </Text>
               {r.change ? (
-                <View className={`rounded-full px-2 ${r.change.arrives ? 'bg-success/10' : 'bg-error/10'}`}>
-                  <Text className={`font-body-medium text-caption ${r.change.arrives ? 'text-success' : 'text-error'}`}>
-                    {r.change.text}
-                  </Text>
-                </View>
+                <Text className={`font-body-medium text-caption ${r.change.arrives ? 'text-success' : 'text-error'}`}>
+                  {r.change.text}
+                </Text>
               ) : null}
             </View>
             {r.after ? (
