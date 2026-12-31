@@ -25,11 +25,11 @@ import { useSession } from '@/lib/session';
 import { useLogout } from '@/lib/use-logout';
 import { triggerFlush, useOutboxSummary } from '@/lib/use-outbox';
 
-const APPEARANCE_OPTIONS: { value: AppearancePref; label: string }[] = [
-  { value: 'system', label: 'Match phone' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-];
+const APPEARANCE_OPTIONS = [
+  { value: 'light', label: 'Light', icon: 'sunny-outline' },
+  { value: 'dark', label: 'Dark', icon: 'moon-outline' },
+  { value: 'system', label: 'Auto, same as the phone', icon: 'contrast-outline' },
+] as const satisfies readonly { value: AppearancePref; label: string; icon: string }[];
 
 /** The server's address without the scheme and path, e.g. "192.168.0.5:5085": enough to tell which one this phone is talking to. */
 const serverHost = BASE_URL.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -99,7 +99,14 @@ export default function SettingsScreen() {
     <WithSubmitBar>
       <Page hero={hero}>
         <SectionHead title="Appearance" />
-        <SegmentedToggle options={APPEARANCE_OPTIONS} value={appearance} onChange={setAppearance} />
+        <ListCard>
+          <View className="flex-row items-center gap-4 p-4">
+            <Text className="flex-1 font-body-medium text-body text-ink">Theme</Text>
+            <View style={{ width: 160 }}>
+              <SegmentedToggle options={APPEARANCE_OPTIONS} value={appearance} onChange={setAppearance} />
+            </View>
+          </View>
+        </ListCard>
 
         <SectionHead title="Sync" />
         <ListCard>

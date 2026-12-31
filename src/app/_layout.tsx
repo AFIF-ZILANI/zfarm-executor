@@ -75,7 +75,7 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FontAssets);
 
   // The saved light/dark choice is applied before the first frame, so there is no flash of the
-  // wrong theme. loadAppearance never rejects (it falls back to "Match phone").
+  // wrong theme. loadAppearance never rejects (it falls back to the default, light).
   const [appearanceReady, setAppearanceReady] = useState(false);
   useEffect(() => {
     void loadAppearance().then((pref) => {

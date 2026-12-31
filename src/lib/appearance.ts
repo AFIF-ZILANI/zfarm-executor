@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Appearance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { parseAppearance, nativeScheme, type AppearancePref } from '@/lib/appearance-pref';
+import { DEFAULT_APPEARANCE, parseAppearance, nativeScheme, type AppearancePref } from '@/lib/appearance-pref';
 
 export type { AppearancePref };
 
 const KEY = 'fms:appearance';
 
-/** The saved choice, or "Match phone" when there is none or storage is unavailable. */
+/** The choice in force. The root layout loads it before the first screen is drawn. */
+let current: AppearancePref = DEFAULT_APPEARANCE;
+
+/** The saved choice, or the default when there is none or storage is unavailable. */
 export async function loadAppearance(): Promise<AppearancePref> {
   try {
-    return parseAppearance(await AsyncStorage.getItem(KEY));
+    current = parseAppearance(await AsyncStorage.getItem(KEY));
   } catch {
-    return 'system';
+    // Unreadable storage: the default stands.
   }
+  return current;
 }
 
 /** Every screen reads the scheme through one hook, so overriding it here re-themes the app. */
@@ -24,6 +28,7 @@ export function applyAppearance(pref: AppearancePref): void {
 }
 
 async function saveAppearance(pref: AppearancePref): Promise<void> {
+  current = pref;
   try {
     await AsyncStorage.setItem(KEY, pref);
   } catch {
@@ -34,17 +39,7 @@ async function saveAppearance(pref: AppearancePref): Promise<void> {
 
 /** The current choice and a setter that applies and saves it. */
 export function useAppearance() {
-  const [pref, setPref] = useState<AppearancePref>('system');
-
-  useEffect(() => {
-    let alive = true;
-    void loadAppearance().then((p) => {
-      if (alive) setPref(p);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const [pref, setPref] = useState(() => current);
 
   const choose = useCallback((next: AppearancePref) => {
     setPref(next);

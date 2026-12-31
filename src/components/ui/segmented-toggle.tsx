@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
 
 import { AppText } from '@/components/ui/text';
@@ -11,7 +12,10 @@ const TRACK_PADDING = 3;
 
 type Option<T extends string> = {
   value: T;
+  /** Shown on the segment, or only read out by a screen reader when there is an `icon`. */
   label: string;
+  /** In place of the words, for a choice everyone knows by its picture (sun, moon). */
+  icon?: ComponentProps<typeof Ionicons>['name'];
   /** Fill for the active segment. Only for controls whose value *is* a status
    *  (the alert level on flag-stock); everything else stays neutral. */
   activeTint?: Extract<ThemeColor, 'tintGreen' | 'tintAmber' | 'tintRed' | 'tintBlue'>;
@@ -76,9 +80,13 @@ export function SegmentedToggle<T extends string>({
             accessibilityLabel={opt.label}
             style={styles.segment}
           >
-            <AppText variant="label" color={active ? (opt.activeColor ?? 'ink') : 'muted'} style={styles.label}>
-              {opt.label}
-            </AppText>
+            {opt.icon ? (
+              <Ionicons name={opt.icon} size={20} color={theme[active ? (opt.activeColor ?? 'primary') : 'muted']} />
+            ) : (
+              <AppText variant="label" color={active ? (opt.activeColor ?? 'ink') : 'muted'} style={styles.label}>
+                {opt.label}
+              </AppText>
+            )}
           </Pressable>
         );
       })}
