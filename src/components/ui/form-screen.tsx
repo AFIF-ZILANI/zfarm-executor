@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View, type ScrollView } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, StyleSheet, View, type ScrollView } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SheetModal } from '@/components/price-sheet';
+import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { Hero } from '@/components/ui/hero';
 import { HeroButton } from '@/components/ui/page';
@@ -94,6 +97,7 @@ export function FormHeader(props: ComponentProps<typeof HeroTitle>) {
  */
 export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, solid, scrollRef }: FormScreenProps) {
   const focused = useIsFocused();
+  const [discarding, setDiscarding] = useState(false);
 
   const close = () => {
     if (onLeave) {
@@ -104,10 +108,8 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
       goBack();
       return;
     }
-    Alert.alert('Discard this entry?', 'Nothing has been recorded yet.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => goBack() },
-    ]);
+    Keyboard.dismiss();
+    setDiscarding(true);
   };
 
   return (
@@ -132,6 +134,28 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
           </Screen>
         </View>
       </WithSubmitBar>
+
+      <SheetModal visible={discarding} onClose={() => setDiscarding(false)}>
+        <View style={styles.sheet}>
+          <View>
+            <AppText variant="h2">Discard this entry?</AppText>
+            <AppText variant="body" color="muted">
+              What you filled in will be lost. Nothing has been saved.
+            </AppText>
+          </View>
+          <View style={styles.actions}>
+            <Button
+              label="Discard"
+              variant="destructive"
+              onPress={() => {
+                setDiscarding(false);
+                goBack();
+              }}
+            />
+            <Button label="Keep editing" variant="ghost" onPress={() => setDiscarding(false)} block />
+          </View>
+        </View>
+      </SheetModal>
     </KeyboardAvoidingView>
   );
 }
@@ -140,6 +164,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { zIndex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  sheet: { gap: Spacing.xxl },
+  actions: { gap: Spacing.sm },
   under: { flex: 1, marginTop: -Radius.sheet },
   body: { gap: Spacing.md, paddingTop: Radius.sheet + Spacing.lg },
 });
