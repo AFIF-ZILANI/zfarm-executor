@@ -11,8 +11,8 @@ import { SettingRow } from '@/components/setting-row';
 import { Avatar } from '@/components/ui/avatar';
 import { HeroTitle } from '@/components/ui/form-screen';
 import { Glass } from '@/components/ui/glass';
-import type { IconName } from '@/components/ui/icon';
 import { Divider, ListCard, MoreRow, Page, SectionHead } from '@/components/ui/page';
+import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { WithSubmitBar } from '@/components/ui/submit-bar';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -25,10 +25,10 @@ import { useSession } from '@/lib/session';
 import { useLogout } from '@/lib/use-logout';
 import { triggerFlush, useOutboxSummary } from '@/lib/use-outbox';
 
-const APPEARANCE_OPTIONS: { value: AppearancePref; label: string; icon: IconName }[] = [
-  { value: 'system', label: 'Match phone', icon: 'smartphone' },
-  { value: 'light', label: 'Light', icon: 'sun' },
-  { value: 'dark', label: 'Dark', icon: 'moon' },
+const APPEARANCE_OPTIONS: { value: AppearancePref; label: string }[] = [
+  { value: 'system', label: 'Match phone' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
 ];
 
 /** The server's address without the scheme and path, e.g. "192.168.0.5:5085": enough to tell which one this phone is talking to. */
@@ -99,30 +99,7 @@ export default function SettingsScreen() {
     <WithSubmitBar>
       <Page hero={hero}>
         <SectionHead title="Appearance" />
-        <ListCard>
-          <View className="flex-row gap-2 p-2">
-            {APPEARANCE_OPTIONS.map((o) => {
-              const on = appearance === o.value;
-              return (
-                <Pressable
-                  key={o.value}
-                  onPress={() => setAppearance(o.value)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={o.label}
-                  className={`flex-1 items-center gap-2 rounded-control py-4 ${on ? 'bg-primary' : 'active:bg-background'}`}
-                >
-                  <Feather name={o.icon} size={24} color={on ? theme.onPrimary : theme.muted} />
-                  <Text
-                    className={`self-stretch text-center font-body-medium text-caption ${on ? 'text-onPrimary' : 'text-ink'}`}
-                  >
-                    {o.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </ListCard>
+        <SegmentedToggle options={APPEARANCE_OPTIONS} value={appearance} onChange={setAppearance} />
 
         <SectionHead title="Sync" />
         <ListCard>
