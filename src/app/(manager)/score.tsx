@@ -60,7 +60,7 @@ export default function ScoreScreen() {
   const mtd = (scores?.results ?? []).reduce((sum, s) => sum + s.points, 0);
 
   const points = criterion ? pointsFor(criterion) : 0;
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     employee: employee ? undefined : 'Pick who this is about.',
     criterion: criterion ? undefined : 'Pick what happened.',
     reason: reason.trim() ? undefined : 'Write what happened.',
@@ -82,6 +82,12 @@ export default function ScoreScreen() {
           incident_date: new Date().toISOString(),
         },
       }),
+      // Ready for the next one.
+      () => {
+        reset();
+        setCriterion(null);
+        setReason('');
+      },
     );
   };
 

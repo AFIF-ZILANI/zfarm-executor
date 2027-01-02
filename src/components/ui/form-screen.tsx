@@ -30,8 +30,8 @@ type FormScreenProps = {
   dirty?: boolean;
   /** Replaces the default close, for a screen with its own question before leaving. */
   onLeave?: () => void;
-  /** Turns the bar's blur off. See WithSubmitBar. */
-  solid?: boolean;
+  /** After a save that keeps the form open, stay where it is instead of going back to the top. */
+  keepScroll?: boolean;
   /** From useProblems: goes up each time Save was refused, which scrolls to the first field with an error. */
   attempt?: number;
 };
@@ -99,7 +99,7 @@ export function FormHeader(props: ComponentProps<typeof HeroTitle>) {
  * scrolling body, glass Save bar. The tab bar is hidden on these routes,
  * so the submit bar owns the bottom. docs/layout/07-log-mortality.md.
  */
-export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, solid, attempt = 0 }: FormScreenProps) {
+export function FormScreen({ title, hint, children, submit, leading = 'close', dirty, onLeave, keepScroll, attempt = 0 }: FormScreenProps) {
   const focused = useIsFocused();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const body = useRef<FieldView>(null);
@@ -120,6 +120,14 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
     for (const field of wrong.current) field.measureLayout(content, (_x, y) => (top = Math.min(top, y)));
     if (Number.isFinite(top)) scroll.current?.scrollTo({ y: Math.max(0, top - ERROR_ROOM), animated: true });
   }, [attempt]);
+
+  // The tick went away and the screen is still here: the form is empty again, so start it from the top.
+  const done = !!submit?.saving?.done;
+  const wasDone = useRef(false);
+  useEffect(() => {
+    if (wasDone.current && !done && !keepScroll) scroll.current?.scrollTo({ y: 0, animated: true });
+    wasDone.current = done;
+  }, [done, keepScroll]);
 
   const close = () => {
     // Already being saved: "Nothing has been saved" would be wrong. Still a way out if a request hangs offline.
@@ -147,7 +155,7 @@ export function FormScreen({ title, hint, children, submit, leading = 'close', d
     // app.json sets softwareKeyboardLayoutMode "pan" and Android slides the focused field above the keyboard.
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {focused ? <StatusBar style="light" /> : null}
-      <WithSubmitBar bar={submit} solid={solid}>
+      <WithSubmitBar bar={submit}>
         {/* The header stays put so ✕ is always in reach; the form scrolls under its round corners. */}
         <FormHeader title={title} leading={leading} onLeave={close} />
 

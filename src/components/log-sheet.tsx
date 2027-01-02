@@ -45,9 +45,8 @@ const RESIZE = { duration: 280, easing: Easing.out(Easing.cubic) };
 const TO_PLUS = Spacing.sm + Size.tabBar / 2;
 
 /**
- * Opened by the tab bar's centre button: a glass panel that grows out of the plus and shrinks back into it. It is
- * drawn over the tabs rather than in a Modal, because glass can only blur its own window; the tabs layout handles
- * Android's Back. docs/navigation-redesign-design.md.
+ * Opened by the tab bar's centre button: a panel that grows out of the plus and shrinks back into it. It is
+ * drawn over the tabs rather than in a Modal, so the plus under it can close it; the tabs layout handles Android's Back. docs/navigation-redesign-design.md.
  */
 export function LogSheet({ open, onClose }: LogSheetProps) {
   const insets = useSafeAreaInsets();
@@ -154,7 +153,7 @@ function Panel({ onClose, bottom }: { onClose: () => void; bottom: number }) {
   };
 
   return (
-    <Glass tone="sheet" radius={PANEL_RADIUS}>
+    <Glass tone="panel" radius={PANEL_RADIUS}>
       {/* Clips the list to the panel's corners; the glass itself can't, or it would lose its shadow. */}
       <View
         style={[

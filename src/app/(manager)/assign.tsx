@@ -67,7 +67,7 @@ export default function AssignScreen() {
     ['tasks', 'active'],
   );
 
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     employee: employee ? undefined : 'Pick who does it.',
     task: task ? undefined : 'Pick the task.',
     title: title.trim() ? undefined : 'Write what to do.',
@@ -111,6 +111,16 @@ export default function AssignScreen() {
             : { location_note: locationNote.trim() }),
         },
       }),
+      // Ready for the next one.
+      () => {
+        reset();
+        setTask(null);
+        setTitle('');
+        setTitleTouched(false);
+        setDescription('');
+        setHouse(null);
+        setLocationNote('');
+      },
     );
   };
 

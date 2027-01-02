@@ -55,7 +55,7 @@ export default function FlagStockScreen() {
   const [description, setDescription] = useState('');
   const { saving, run } = useSave();
 
-  const { shown, attempt, check } = useProblems({ title: title.trim() ? undefined : 'Pick an item above, or write what is low.' });
+  const { shown, attempt, check, reset } = useProblems({ title: title.trim() ? undefined : 'Pick an item above, or write what is low.' });
 
   const handleSubmit = async () => {
     if (!check() || !employee) return;
@@ -74,6 +74,15 @@ export default function FlagStockScreen() {
           ...(item && { related_id: item.id }),
         },
       }),
+      // Ready for the next one.
+      () => {
+        reset();
+        setItem(null);
+        setLevel('WARNING');
+        setTitle('');
+        setTitleTouched(false);
+        setDescription('');
+      },
     );
   };
 

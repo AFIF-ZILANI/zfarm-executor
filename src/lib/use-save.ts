@@ -7,8 +7,8 @@ import { goBack } from '@/lib/nav';
 /** Storing a record on the phone is instant, so the spinner and the tick are held long enough to be seen. */
 const MIN_SPIN_MS = 600;
 const DONE_HOLD_MS = 700;
-/** When the tick has been seen and the screen has slid away. Refreshing the lists before this would change the
- *  numbers on a form that is still showing. */
+/** When the tick has been seen and the form has been emptied or has slid away. Refreshing the lists before this
+ *  would change the numbers of the record being saved. */
 const SETTLED_MS = MIN_SPIN_MS + DONE_HOLD_MS + 300;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -18,7 +18,8 @@ export const settled = () => wait(SETTLED_MS);
 export type Saving = { label: string; done: boolean } | null;
 
 /**
- * The same end to every action: the button says it is saving, then shows a tick, then the screen closes.
+ * The same end to every action: the button says it is saving, then shows a tick. Then `stay` empties the form for
+ * the next record; without it (one record to fix, one task to finish) the screen closes.
  * `work` starts at once and is never delayed by what is shown; false (or a throw) puts the button back.
  * Give `saving` to the Save bar.
  */

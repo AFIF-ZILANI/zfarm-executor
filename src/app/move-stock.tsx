@@ -93,7 +93,7 @@ export default function MoveStockScreen() {
     onHand,
     onHandText: stock(onHand ?? 0),
   });
-  const { shown, attempt, check } = useProblems(problems);
+  const { shown, attempt, check, reset } = useProblems(problems);
   // Missing fields wait for a tap on Move; too much is said while typing.
   const quantityError = shown.quantity ?? (tooMuch ? problems.quantity : undefined);
 
@@ -125,6 +125,14 @@ export default function MoveStockScreen() {
           ...(note.trim() && { note: note.trim() }),
         },
       }),
+      // Ready for the next one.
+      () => {
+        reset();
+        setItem(null);
+        setUnitCode(null);
+        setQuantity('');
+        setNote('');
+      },
     );
   };
 

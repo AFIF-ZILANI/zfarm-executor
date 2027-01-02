@@ -67,7 +67,7 @@ export default function MortalityScreen() {
   // A case picked for another house no longer applies once the house changes.
   const diseaseCaseId = openCases.some((c) => c.id === pickedCase) ? pickedCase : null;
   const countNum = Number(count);
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     house: houseProblem(house, flock),
     count: countNum > 0 && Number.isInteger(countNum) ? undefined : 'Enter how many birds died.',
   });
@@ -97,6 +97,16 @@ export default function MortalityScreen() {
         },
         taskId: params.task_id,
       }),
+      // Ready for the next one. A task is one record, so its form closes instead.
+      params.task_id
+        ? undefined
+        : () => {
+            reset();
+            setCount('');
+            setCauseNote('');
+            setCause('UNKNOWN');
+            setPickedCase(null);
+          },
     );
   };
 
