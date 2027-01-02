@@ -35,6 +35,8 @@ import type { House, Item, StockUnit } from '@/lib/types';
 import { ask } from '@/lib/ask';
 
 const PREVIEW = 5;
+/** The tick box's side. */
+const TICK = 24;
 
 /** Sealed units waiting in the house, opened ones being used, and equipment: tools are never opened or used up. */
 export type UnitSection = 'sealed' | 'in-use' | 'equipment';
@@ -204,58 +206,49 @@ function useUnitAction(houseId: string) {
   return { run, busy, manager, sheet, runMany: (units: StockUnit[], only: 'CONSUMED' | 'START') => setActing({ units, only }) };
 }
 
-type Segment = {
-  key: string;
+/** A small button that sits under a row's text. `main` is the next step for the unit: tinted, the other stays plain. */
+function RowButton({
+  label,
+  spoken = label,
+  icon,
+  onPress,
+  main,
+  disabled,
+  loading,
+}: {
   label: string;
+  /** What a screen reader says, when the label alone isn't enough. */
+  spoken?: string;
   icon: IconName;
   onPress: () => void;
-  /** The main thing to do with this unit: tinted, the rest stay neutral. */
   main?: boolean;
   disabled?: boolean;
   loading?: boolean;
-  done?: boolean;
-};
-
-/** Equal buttons on one line under a row. Labels shrink a little rather than wrap at large font sizes. */
-function ActionBar({ segments }: { segments: Segment[] }) {
+}) {
   const theme = useTheme();
+  const off = !!(disabled || loading);
   return (
-    <View className="flex-row gap-2">
-      {segments.map((s) => {
-        const off = !!(s.disabled || s.loading);
-        const color = s.done ? theme.success : s.main ? theme.primary : theme.ink;
-        return (
-          <Pressable
-            key={s.key}
-            onPress={s.onPress}
-            disabled={off}
-            hitSlop={{ top: 4, bottom: 4 }}
-            accessibilityRole="button"
-            accessibilityLabel={s.label}
-            accessibilityState={{ disabled: off }}
-            className={`flex-1 flex-row items-center justify-center gap-2 rounded-control px-2 active:opacity-60 ${
-              s.main ? 'bg-primary/10' : 'border border-line'
-            } ${s.disabled ? 'opacity-40' : ''}`}
-            style={{ height: 40 }}
-          >
-            {s.loading ? (
-              <ActivityIndicator size="small" color={theme.primary} />
-            ) : (
-              <Feather name={s.done ? 'check' : s.icon} size={16} color={color} />
-            )}
-            <Text
-              className="shrink font-body-medium text-caption"
-              style={{ color }}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.75}
-            >
-              {s.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      hitSlop={{ top: 6, bottom: 6 }}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityState={{ disabled: off }}
+      className={`flex-row items-center justify-center gap-2 rounded-full border px-4 active:opacity-60 ${
+        main ? 'border-transparent bg-primary/10' : 'border-line'
+      } ${disabled ? 'opacity-40' : ''}`}
+      style={{ minHeight: 36 }}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={theme.primary} />
+      ) : (
+        <Feather name={icon} size={14} color={main ? theme.primary : theme.ink} />
+      )}
+      <Text className={`font-body-medium text-caption ${main ? 'text-primary' : 'text-ink'}`} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -297,60 +290,78 @@ function UnitRow({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const segments: Segment[] = [];
   // The server would mark a tool opened, but that means nothing for one.
-  if (offers.start && section !== 'equipment')
-    segments.push({
-      key: 'start',
-      label: 'Start',
-      icon: 'play',
-      main: true,
-      onPress: () => action.run(unit, 'start'),
-      disabled: blocked || busy === 'finish',
-      loading: busy === 'start',
-    });
-  if (offers.finish)
-    segments.push({
-      key: 'finish',
-      label: 'Consumed',
-      icon: 'check-circle',
-      main: !offers.start,
-      onPress: () => action.run(unit, 'finish'),
-      disabled: blocked || busy === 'start',
-      loading: busy === 'finish',
-    });
-  segments.push({ key: 'copy', label: copied ? 'Copied' : 'Copy', icon: 'copy', onPress: () => void copy(), done: copied });
+  const start = offers.start && section !== 'equipment';
 
   return (
     <>
-      <View className="gap-4 p-4">
-        <Pressable
-          onPress={onToggle}
-          disabled={!onToggle}
-          accessibilityRole={onToggle ? 'checkbox' : undefined}
-          accessibilityState={onToggle ? { checked: !!selected } : undefined}
-          accessibilityLabel={onToggle ? `Select ${item?.name ?? 'unit'} ${codeTail(unit.id)}` : undefined}
-          className="flex-row items-center gap-4"
-        >
-          {onToggle ? (
-            <View
-              className={`items-center justify-center rounded border-2 ${selected ? 'border-primary bg-primary' : 'border-line'}`}
-              style={{ width: 24, height: 24, borderRadius: 4 }}
+      <View className={`flex-row gap-4 p-4 ${selected ? 'bg-primary/5' : ''}`}>
+        {/* The tick takes the icon's place: both together crowd the name. */}
+        {onToggle ? null : <RowIcon icon={item ? categoryIcon(item.category) : cfg.icon} />}
+        <View className="flex-1 gap-4">
+          <View className="flex-row items-start gap-2">
+            <Pressable
+              onPress={onToggle}
+              disabled={!onToggle}
+              hitSlop={{ top: 12, bottom: 8, left: 16 }}
+              accessibilityRole={onToggle ? 'checkbox' : undefined}
+              accessibilityState={onToggle ? { checked: !!selected } : undefined}
+              accessibilityLabel={onToggle ? `Select ${item?.name ?? 'unit'} ${codeTail(unit.id)}` : undefined}
+              className="flex-1 flex-row gap-4"
             >
-              {selected ? <Feather name="check" size={16} color={theme.onPrimary} /> : null}
+              {onToggle ? (
+                <View
+                  className={`items-center justify-center border-2 ${selected ? 'border-primary bg-primary' : 'border-line'}`}
+                  style={{ width: TICK, height: TICK, borderRadius: 6 }}
+                >
+                  {selected ? <Feather name="check" size={16} color={theme.onPrimary} /> : null}
+                </View>
+              ) : null}
+              <View className="flex-1">
+                <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
+                  {item?.name ?? 'Unit'}
+                </Text>
+                <Text className="font-body text-caption text-muted" numberOfLines={1}>
+                  {[codeTail(unit.id), arrived ? `${cfg.since} ${formatRelative(arrived)}` : null].filter(Boolean).join(', ')}
+                </Text>
+              </View>
+            </Pressable>
+            <Pressable
+              onPress={() => void copy()}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel={copied ? 'Copied' : `Copy the code of ${item?.name ?? 'this unit'}`}
+              className="items-center justify-center rounded-full active:bg-background"
+              style={{ width: 32, height: 32, marginTop: -4, marginRight: -6 }}
+            >
+              <Feather name={copied ? 'check' : 'copy'} size={18} color={copied ? theme.success : theme.muted} />
+            </Pressable>
+          </View>
+          {start || offers.finish ? (
+            <View className="flex-row flex-wrap gap-2" style={onToggle ? { paddingLeft: TICK + Spacing.md } : undefined}>
+              {start ? (
+                <RowButton
+                  label="Start"
+                  icon="play"
+                  main
+                  onPress={() => action.run(unit, 'start')}
+                  disabled={blocked || busy === 'finish'}
+                  loading={busy === 'start'}
+                />
+              ) : null}
+              {offers.finish ? (
+                <RowButton
+                  label="Consumed"
+                  icon="check"
+                  main={!start}
+                  onPress={() => action.run(unit, 'finish')}
+                  disabled={blocked || busy === 'start'}
+                  loading={busy === 'finish'}
+                />
+              ) : null}
             </View>
           ) : null}
-          <RowIcon icon={item ? categoryIcon(item.category) : cfg.icon} />
-          <View className="flex-1">
-            <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
-              {item?.name ?? 'Unit'}
-            </Text>
-            <Text className="font-body text-caption text-muted" numberOfLines={1}>
-              {[codeTail(unit.id), arrived ? `${cfg.since} ${formatRelative(arrived)}` : null].filter(Boolean).join(' · ')}
-            </Text>
-          </View>
-        </Pressable>
-        <ActionBar segments={segments} />
+        </View>
       </View>
       {last ? null : <Divider />}
     </>
@@ -359,7 +370,6 @@ function UnitRow({
 
 /** A supply without codes: how much this house holds, and a way to log what it used. */
 function SupplyRow({ supply, houseId, last }: { supply: HouseSupply; houseId: string; last: boolean }) {
-  const theme = useTheme();
   return (
     <>
       <View className="flex-row items-center gap-4 p-4">
@@ -372,19 +382,13 @@ function SupplyRow({ supply, houseId, last }: { supply: HouseSupply; houseId: st
             {formatStock(supply.balance, supply.item)} in this house
           </Text>
         </View>
-        <Pressable
+        <RowButton
+          label="Consumed"
+          spoken={`Log ${supply.item.name} consumed`}
+          icon="edit-3"
+          main
           onPress={() => router.push(`/use-supplies?house_id=${houseId}&item_id=${supply.item.id}` as Href)}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={`Log ${supply.item.name} consumed`}
-          className="flex-row items-center gap-2 rounded-control bg-primary/10 px-4 active:opacity-60"
-          style={{ height: 40 }}
-        >
-          <Feather name="edit-3" size={16} color={theme.primary} />
-          <Text className="font-body-medium text-caption text-primary" numberOfLines={1}>
-            Consumed
-          </Text>
-        </Pressable>
+        />
       </View>
       {last ? null : <Divider />}
     </>

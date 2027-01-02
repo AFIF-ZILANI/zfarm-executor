@@ -81,9 +81,12 @@ export function consumeBlockReason(batch: CountBatch): string | null {
 
 export type BatchChoice = { id: string; label: string; status: 'RUNNING' | 'SOLD' };
 
+/** The one in the house and the one before it: older flocks only make the choice longer (owner, 2027-01-02). */
+const LATEST = 2;
+
 /**
- * Which batches can pay for something used up in a house: the one there on the day asked, then every other one that
- * was ever in it. Birds move out or are sold before their bottles are written down, so the day alone isn't enough.
+ * Which batches can pay for something used up in a house: the one there on the day asked, then the latest others that
+ * were in it. Birds move out or are sold before their bottles are written down, so the day alone isn't enough.
  * A finalised batch can't pay. `rows` is the house's balances: a batch that left keeps its row, at 0 birds.
  */
 export function batchChoices(onDay: CountBatch, rows: BatchHouseBalance[]): BatchChoice[] {
@@ -94,7 +97,10 @@ export function batchChoices(onDay: CountBatch, rows: BatchHouseBalance[]): Batc
     out.push({ id: b.id, label: `${b.batch_code}${gone}`, status: b.status });
   };
   if (onDay) add(onDay, rows.find((r) => r.batch_id === onDay.id)?.quantity ?? 0);
-  for (const r of rows) if (r.batch) add(r.batch, r.quantity);
+  const newest = rows
+    .flatMap((r) => (r.batch ? [{ batch: r.batch, birds: r.quantity }] : []))
+    .sort((a, b) => b.batch.starting_date.localeCompare(a.batch.starting_date));
+  for (const r of newest) if (out.length < LATEST) add(r.batch, r.birds);
   return out;
 }
 
