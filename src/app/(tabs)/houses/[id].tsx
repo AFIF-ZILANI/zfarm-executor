@@ -283,6 +283,7 @@ export default function HouseDetailScreen() {
       {/* Each omitted entirely until there is something to show. What's here now, then what was used. */}
       <HouseUnitsCard houseId={id} section="sealed" />
       <HouseUnitsCard houseId={id} section="in-use" />
+      <HouseUnitsCard houseId={id} section="equipment" />
       <HouseSuppliesCard houseId={id} />
       <StockPreviewCard kind="used" houseId={id} results={used.data?.results} />
 

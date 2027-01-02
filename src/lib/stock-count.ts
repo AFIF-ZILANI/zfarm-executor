@@ -1,5 +1,5 @@
 import { farmDayNumber } from './farm';
-import type { StockUnit, StockUnitStatus } from './types';
+import type { BatchHouseBalance, StockUnit, StockUnitStatus } from './types';
 import { shortDate } from './vaccine-schedule';
 
 /** A unit the server says should be at the counted place (GET /stock-units/at-location). */
@@ -77,6 +77,25 @@ export function consumeBlockReason(batch: CountBatch): string | null {
   if (!batch) return 'No batch was in this house that day. Pick the day it was used, or another house.';
   if (batch.status === 'CLOSED') return `Batch ${batch.batch_code} is finalised. Its books are closed.`;
   return null;
+}
+
+export type BatchChoice = { id: string; label: string; status: 'RUNNING' | 'SOLD' };
+
+/**
+ * Which batches can pay for something used up in a house: the one there on the day asked, then every other one that
+ * was ever in it. Birds move out or are sold before their bottles are written down, so the day alone isn't enough.
+ * A finalised batch can't pay. `rows` is the house's balances: a batch that left keeps its row, at 0 birds.
+ */
+export function batchChoices(onDay: CountBatch, rows: BatchHouseBalance[]): BatchChoice[] {
+  const out: BatchChoice[] = [];
+  const add = (b: NonNullable<CountBatch>, birds: number) => {
+    if (b.status === 'CLOSED' || out.some((c) => c.id === b.id)) return;
+    const gone = b.status === 'SOLD' ? ' (sold)' : birds > 0 ? '' : ' (moved out)';
+    out.push({ id: b.id, label: `${b.batch_code}${gone}`, status: b.status });
+  };
+  if (onDay) add(onDay, rows.find((r) => r.batch_id === onDay.id)?.quantity ?? 0);
+  for (const r of rows) if (r.batch) add(r.batch, r.quantity);
+  return out;
 }
 
 /** Equipment is used, not used up: it leaves through dispose, so "Consumed" isn't offered for it. */
