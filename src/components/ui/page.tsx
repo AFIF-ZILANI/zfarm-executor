@@ -133,11 +133,14 @@ export function SectionHead({
   note,
   action,
   onAction,
+  onCancel,
 }: {
   title: string;
   note?: string;
   action?: string;
   onAction?: () => void;
+  /** Given, a Cancel sits after the action: the way out of picking rows. */
+  onCancel?: () => void;
 }) {
   return (
     <View className="mb-2 mt-8 flex-row items-end gap-4">
@@ -150,6 +153,11 @@ export function SectionHead({
       {action ? (
         <Pressable onPress={onAction} accessibilityRole="button" accessibilityLabel={action} hitSlop={16}>
           <Text className="font-body-medium text-caption text-primary">{action}</Text>
+        </Pressable>
+      ) : null}
+      {onCancel ? (
+        <Pressable onPress={onCancel} accessibilityRole="button" accessibilityLabel="Cancel" hitSlop={8}>
+          <Text className="font-body-medium text-caption text-muted">Cancel</Text>
         </Pressable>
       ) : null}
     </View>
