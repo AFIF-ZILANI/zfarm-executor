@@ -85,13 +85,21 @@ assert.match(consumeBlockReason({ id: '1', batch_code: 'B-1', status: 'CLOSED' }
 assert.equal(consumeBlockReason({ id: '1', batch_code: 'B-1', status: 'SOLD' }), null);
 assert.equal(consumeBlockReason({ id: '1', batch_code: 'B-1', status: 'RUNNING' }), null);
 
-// who can pay: the day's batch first, then others that were here, each once; never a finalised one
+// who can pay: the day's batch first, then the latest other, each once; never a finalised one
 {
-  const row = (id: string, status: 'RUNNING' | 'SOLD' | 'CLOSED', quantity: number) =>
-    ({ id: `r${id}`, batch_id: id, house_id: 'h', quantity, updated_at: '', batch: { id, batch_code: `B-${id}`, status } }) as BatchHouseBalance;
-  const rows = [row('new', 'RUNNING', 900), row('left', 'RUNNING', 0), row('sold', 'SOLD', 0), row('old', 'CLOSED', 0)];
+  const row = (id: string, status: 'RUNNING' | 'SOLD' | 'CLOSED', quantity: number, start: string) =>
+    ({ id: `r${id}`, batch_id: id, house_id: 'h', quantity, updated_at: '', batch: { id, batch_code: `B-${id}`, status, starting_date: start } }) as BatchHouseBalance;
+  const rows = [
+    row('new', 'RUNNING', 900, '2026-12-01'),
+    row('sold', 'SOLD', 0, '2026-09-01'),
+    row('left', 'RUNNING', 0, '2026-10-01'),
+    row('old', 'CLOSED', 0, '2026-11-01'),
+  ];
   const labels = (day: Parameters<typeof batchChoices>[0], r = rows) => batchChoices(day, r).map((c) => c.label);
-  assert.deepEqual(labels({ id: 'left', batch_code: 'B-left', status: 'RUNNING' }), ['B-left (moved out)', 'B-new', 'B-sold (sold)']);
+  assert.deepEqual(labels({ id: 'left', batch_code: 'B-left', status: 'RUNNING' }), ['B-left (moved out)', 'B-new']);
+  assert.deepEqual(labels({ id: 'new', batch_code: 'B-new', status: 'RUNNING' }), ['B-new', 'B-left (moved out)']);
+  // An older batch that was there on the day asked still comes first.
+  assert.deepEqual(labels({ id: 'sold', batch_code: 'B-sold', status: 'SOLD' }), ['B-sold (sold)', 'B-new']);
   // Empty house, nobody there that day: the ones that left are still offered.
   assert.deepEqual(labels(null, rows.slice(1)), ['B-left (moved out)', 'B-sold (sold)']);
   assert.deepEqual(labels({ id: 'old', batch_code: 'B-old', status: 'CLOSED' }, rows.slice(3)), []);
