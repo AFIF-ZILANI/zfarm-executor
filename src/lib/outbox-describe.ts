@@ -27,7 +27,7 @@ const RULES: Rule[] = [
   {
     match: /^\/consumptions$/,
     title: 'Feed or item use',
-    detail: (b, items) => amount(b, items),
+    detail: (b, items) => [amount(b, items), b.for_home === true && 'home animals'].filter(Boolean).join(', ') || null,
   },
   { match: /^\/weight-records$/, title: 'Weight sample' },
   { match: /^\/environment-records$/, title: 'Environment readings' },

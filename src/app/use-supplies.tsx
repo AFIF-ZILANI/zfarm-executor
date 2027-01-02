@@ -41,6 +41,9 @@ export default function UseSuppliesScreen() {
   const [unitCode, setUnitCode] = useState<string | null>(null);
   const [quantity, setQuantity] = useState('');
   const [note, setNote] = useState('');
+  // Starts on the farm's birds every time: the wrong one would skew a batch's feed or hide it.
+  const [usedFor, setUsedFor] = useState<'farm' | 'home'>('farm');
+  const forHome = usedFor === 'home';
   const { saving, run } = useSave();
 
   const { balance } = useResolvedBatch(house?.id);
@@ -90,7 +93,8 @@ export default function UseSuppliesScreen() {
           quantity: Number(entered),
           unit: unitUsed,
           date: new Date().toISOString(),
-          ...(balance && { batch_id: balance.batch_id }),
+          // Home animals' feed belongs to no batch, even with birds in the house.
+          ...(forHome ? { for_home: true } : balance && { batch_id: balance.batch_id }),
           ...(note.trim() && { note: note.trim() }),
         },
         taskId: params.task_id,
@@ -104,13 +108,14 @@ export default function UseSuppliesScreen() {
             setUnitCode(null);
             setQuantity('');
             setNote('');
+            setUsedFor('farm');
           },
     );
   };
 
   const confirm = (what: string, entered: string, unitUsed: string, base: number) =>
     ask(
-      `Use ${what}?`,
+      `Use ${what}${forHome ? ' for home animals' : ''}?`,
       item?.name,
       [
         { text: 'Yes, it was used', onPress: () => void send(entered, unitUsed) },
@@ -136,7 +141,7 @@ export default function UseSuppliesScreen() {
     <FormScreen
       title="Use supplies"
       attempt={attempt}
-      dirty={!!picked || !!quantity || !!note}
+      dirty={!!picked || !!quantity || !!note || forHome}
       submit={{
         label: quantityNum > 0 && item ? `Use ${amount}` : 'Use supplies',
         onPress: review,
@@ -145,7 +150,27 @@ export default function UseSuppliesScreen() {
     >
       <FormCard>
         <HousePicker value={house} onChange={setHouse} error={shown.house} />
-        <BatchResolver houseId={house?.id} />
+        <View style={styles.group}>
+          <AppText variant="eyebrow" color="muted">
+            Used for
+          </AppText>
+          <PillSelect
+            options={[
+              { value: 'farm', label: 'Farm birds' },
+              { value: 'home', label: 'Home animals' },
+            ]}
+            value={usedFor}
+            onChange={setUsedFor}
+            columns={2}
+          />
+        </View>
+        {forHome ? (
+          <AppText variant="caption" color="muted">
+            Taken from this house, but not counted for its batch.
+          </AppText>
+        ) : (
+          <BatchResolver houseId={house?.id} />
+        )}
       </FormCard>
 
       <FormCard title="What was used">

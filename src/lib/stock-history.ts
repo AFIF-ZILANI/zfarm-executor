@@ -45,7 +45,7 @@ export function consumptionRow(c: HouseConsumption): ActivityRowData {
   return {
     id: c.id,
     title: c.item.name,
-    subtitle: c.recorded_by?.name ? `${amount} · ${c.recorded_by.name}` : amount,
+    subtitle: [amount, c.for_home && 'Home animals', c.recorded_by?.name].filter(Boolean).join(' · '),
     at: c.date,
   };
 }
