@@ -1,6 +1,6 @@
 /** @jsxImportSource nativewind */
-import { useContext, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { useContext, useEffect, useState } from 'react';
+import { ActivityIndicator, BackHandler, Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 
 import { categoryIcon } from '@/components/stock-item-row';
+import { SheetModal } from '@/components/price-sheet';
 import { StockCountActionSheet, type ActionResult } from '@/components/stock-count-action-sheet';
 import { Button } from '@/components/ui/button';
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state';
@@ -35,8 +36,6 @@ import type { House, Item, StockUnit } from '@/lib/types';
 import { ask } from '@/lib/ask';
 
 const PREVIEW = 5;
-/** The tick box's side. */
-const TICK = 24;
 
 /** Sealed units waiting in the house, opened ones being used, and equipment: tools are never opened or used up. */
 export type UnitSection = 'sealed' | 'in-use' | 'equipment';
@@ -129,7 +128,8 @@ function useUnitAction(houseId: string) {
     ['house-batch-on', houseId, today],
     { enabled: !manager },
   );
-  const [acting, setActing] = useState<{ units: StockUnit[]; only: 'CONSUMED' | 'START' } | null>(null);
+  const [acting, setActing] = useState<{ units: StockUnit[]; only: 'CONSUMED' | 'START'; onDone?: () => void } | null>(null);
+  const [opened, setOpened] = useState<StockUnit | null>(null);
   const [busy, setBusy] = useState<{ id: string; action: UseAction } | null>(null);
 
   // Both lists, the Used stock history, the house's activity and the Stock tab's levels all move.
@@ -179,8 +179,9 @@ function useUnitAction(houseId: string) {
   };
 
   const finished = (results: Map<string, ActionResult>) => {
-    setActing(null);
     const failed = [...results.values()].flatMap((r) => (r.ok ? [] : [r.message]));
+    if (failed.length === 0) acting?.onDone?.();
+    setActing(null);
     void Haptics.notificationAsync(
       failed.length ? Haptics.NotificationFeedbackType.Error : Haptics.NotificationFeedbackType.Success,
     ).catch(() => {});
@@ -201,58 +202,70 @@ function useUnitAction(houseId: string) {
         onClose={() => setActing(null)}
         onDone={finished}
       />
+    ) : opened ? (
+      <UnitSheet
+        unit={opened}
+        houseId={houseId}
+        onClose={() => setOpened(null)}
+        onAction={(what) => {
+          setOpened(null);
+          run(opened, what);
+        }}
+      />
     ) : null;
 
-  return { run, busy, manager, sheet, runMany: (units: StockUnit[], only: 'CONSUMED' | 'START') => setActing({ units, only }) };
+  return {
+    open: setOpened,
+    busy,
+    manager,
+    sheet,
+    runMany: (units: StockUnit[], only: 'CONSUMED' | 'START', onDone: () => void) => setActing({ units, only, onDone }),
+  };
 }
 
-/** A small button that sits under a row's text. `main` is the next step for the unit: tinted, the other stays plain. */
-function RowButton({
-  label,
-  spoken = label,
-  icon,
-  onPress,
-  main,
-  disabled,
-  loading,
+/** What can be done with one unit, opened by tapping its row. */
+function UnitSheet({
+  unit,
+  houseId,
+  onAction,
+  onClose,
 }: {
-  label: string;
-  /** What a screen reader says, when the label alone isn't enough. */
-  spoken?: string;
-  icon: IconName;
-  onPress: () => void;
-  main?: boolean;
-  disabled?: boolean;
-  loading?: boolean;
+  unit: StockUnit;
+  houseId: string;
+  onAction: (action: UseAction) => void;
+  onClose: () => void;
 }) {
-  const theme = useTheme();
-  const off = !!(disabled || loading);
+  const offers = unitActions(unit, houseId);
+  const item = unit.purchase_item?.item;
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={off}
-      hitSlop={{ top: 6, bottom: 6 }}
-      accessibilityRole="button"
-      accessibilityLabel={spoken}
-      accessibilityState={{ disabled: off }}
-      className={`flex-row items-center justify-center gap-2 rounded-full border px-4 active:opacity-60 ${
-        main ? 'border-transparent bg-primary/10' : 'border-line'
-      } ${disabled ? 'opacity-40' : ''}`}
-      style={{ minHeight: 36 }}
-    >
-      {loading ? (
-        <ActivityIndicator size="small" color={theme.primary} />
-      ) : (
-        <Feather name={icon} size={14} color={main ? theme.primary : theme.ink} />
-      )}
-      <Text className={`font-body-medium text-caption ${main ? 'text-primary' : 'text-ink'}`} numberOfLines={1}>
-        {label}
-      </Text>
-    </Pressable>
+    <SheetModal visible onClose={onClose}>
+      <View className="gap-6">
+        <View className="flex-row items-center gap-4">
+          <RowIcon icon={item ? categoryIcon(item.category) : 'package'} />
+          <View className="flex-1">
+            <Text className="font-heading text-title text-ink">{item?.name ?? 'Unit'}</Text>
+            <Text className="font-body text-caption text-muted">{codeTail(unit.id)}</Text>
+          </View>
+        </View>
+        <View className="gap-2">
+          {offers.start ? <Button label="Start using" block onPress={() => onAction('start')} /> : null}
+          {offers.finish ? (
+            <Button
+              label="Mark as consumed"
+              variant={offers.start ? 'secondary' : 'primary'}
+              tall
+              block
+              onPress={() => onAction('finish')}
+            />
+          ) : null}
+        </View>
+      </View>
+    </SheetModal>
   );
 }
 
-/** One coded unit: what it is, its code, how long it's been here, and what can be done with it. */
+/** One coded unit on one line: what it is, its code and how long it's been here. Tapping it opens what can be done
+ *  with it, or ticks it while picking many. */
 function UnitRow({
   unit,
   section,
@@ -261,6 +274,7 @@ function UnitRow({
   action,
   selected,
   onToggle,
+  onHold,
   last,
 }: {
   unit: StockUnit;
@@ -269,18 +283,23 @@ function UnitRow({
   offline: boolean;
   action: ReturnType<typeof useUnitAction>;
   selected?: boolean;
-  /** Given, the row can be ticked. */
+  /** Given, rows are being picked: a tap ticks this one. */
   onToggle?: () => void;
+  /** Holding a row starts picking, with this one ticked. */
+  onHold?: () => void;
   last: boolean;
 }) {
   const theme = useTheme();
   const cfg = SECTIONS[section];
   const [copied, setCopied] = useState(false);
   const item = unit.purchase_item?.item;
+  const name = item?.name ?? 'Unit';
   const offers = unitActions(unit, houseId);
-  const busy = action.busy?.id === unit.id ? action.busy.action : null;
-  const blocked = offline || (action.busy !== null && !busy);
+  const busy = action.busy?.id === unit.id;
   const arrived = unit.houseAllocations?.[0]?.occurred_at;
+  // The server would mark a tool opened, but that means nothing for one.
+  const opens = section !== 'equipment' && (offers.start || offers.finish);
+  const press = onToggle ?? (opens && !offline && !action.busy ? () => action.open(unit) : undefined);
 
   const copy = async () => {
     // The whole id is the QR payload, so it pastes into the dashboard's search as-is.
@@ -290,106 +309,85 @@ function UnitRow({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  // The server would mark a tool opened, but that means nothing for one.
-  const start = offers.start && section !== 'equipment';
-
   return (
     <>
-      <View className={`flex-row gap-4 p-4 ${selected ? 'bg-primary/5' : ''}`}>
-        {/* The tick takes the icon's place: both together crowd the name. */}
-        {onToggle ? null : <RowIcon icon={item ? categoryIcon(item.category) : cfg.icon} />}
-        <View className="flex-1 gap-4">
-          <View className="flex-row items-start gap-2">
-            <Pressable
-              onPress={onToggle}
-              disabled={!onToggle}
-              hitSlop={{ top: 12, bottom: 8, left: 16 }}
-              accessibilityRole={onToggle ? 'checkbox' : undefined}
-              accessibilityState={onToggle ? { checked: !!selected } : undefined}
-              accessibilityLabel={onToggle ? `Select ${item?.name ?? 'unit'} ${codeTail(unit.id)}` : undefined}
-              className="flex-1 flex-row gap-4"
-            >
-              {onToggle ? (
-                <View
-                  className={`items-center justify-center border-2 ${selected ? 'border-primary bg-primary' : 'border-line'}`}
-                  style={{ width: TICK, height: TICK, borderRadius: 6 }}
-                >
-                  {selected ? <Feather name="check" size={16} color={theme.onPrimary} /> : null}
-                </View>
-              ) : null}
-              <View className="flex-1">
-                <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
-                  {item?.name ?? 'Unit'}
-                </Text>
-                <Text className="font-body text-caption text-muted" numberOfLines={1}>
-                  {[codeTail(unit.id), arrived ? `${cfg.since} ${formatRelative(arrived)}` : null].filter(Boolean).join(', ')}
-                </Text>
-              </View>
-            </Pressable>
-            <Pressable
-              onPress={() => void copy()}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel={copied ? 'Copied' : `Copy the code of ${item?.name ?? 'this unit'}`}
-              className="items-center justify-center rounded-full active:bg-background"
-              style={{ width: 32, height: 32, marginTop: -4, marginRight: -6 }}
-            >
-              <Feather name={copied ? 'check' : 'copy'} size={18} color={copied ? theme.success : theme.muted} />
-            </Pressable>
+      <View className={`flex-row items-center ${selected && onToggle ? 'bg-primary/5' : ''}`}>
+        <Pressable
+          onPress={press}
+          // Kept while picking too: without it, letting go after the hold counts as a tap and unticks the row.
+          onLongPress={onHold}
+          disabled={!press && !onHold}
+          accessibilityRole={onToggle ? 'checkbox' : press ? 'button' : 'text'}
+          accessibilityState={onToggle ? { checked: !!selected } : undefined}
+          accessibilityLabel={`${name} ${codeTail(unit.id)}`}
+          className="flex-1 flex-row items-center gap-4 py-4 pl-4 active:opacity-60"
+        >
+          <RowIcon icon={item ? categoryIcon(item.category) : cfg.icon} />
+          <View className="flex-1">
+            <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
+              {name}
+            </Text>
+            <Text className="font-body text-caption text-muted" numberOfLines={1}>
+              {[codeTail(unit.id), arrived ? `${cfg.since} ${formatRelative(arrived)}` : null].filter(Boolean).join(', ')}
+            </Text>
           </View>
-          {start || offers.finish ? (
-            <View className="flex-row flex-wrap gap-2" style={onToggle ? { paddingLeft: TICK + Spacing.md } : undefined}>
-              {start ? (
-                <RowButton
-                  label="Start"
-                  icon="play"
-                  main
-                  onPress={() => action.run(unit, 'start')}
-                  disabled={blocked || busy === 'finish'}
-                  loading={busy === 'start'}
-                />
-              ) : null}
-              {offers.finish ? (
-                <RowButton
-                  label="Consumed"
-                  icon="check"
-                  main={!start}
-                  onPress={() => action.run(unit, 'finish')}
-                  disabled={blocked || busy === 'start'}
-                  loading={busy === 'finish'}
-                />
-              ) : null}
+          {onToggle ? (
+            <View
+              className={`mr-4 h-6 w-6 items-center justify-center rounded-full border-2 ${selected ? 'border-primary bg-primary' : 'border-line'}`}
+            >
+              {selected ? <Feather name="check" size={14} color={theme.onPrimary} /> : null}
             </View>
           ) : null}
-        </View>
+        </Pressable>
+        {onToggle ? null : (
+          <Pressable
+            onPress={() => void copy()}
+            accessibilityRole="button"
+            accessibilityLabel={copied ? 'Copied' : `Copy the code of ${name}`}
+            className="h-12 w-12 items-center justify-center active:opacity-60"
+          >
+            <Feather name={copied ? 'check' : 'copy'} size={18} color={copied ? theme.success : theme.muted} />
+          </Pressable>
+        )}
+        {opens && !onToggle ? (
+          // Only a sign that the row opens: the row itself is the button.
+          <View className="pr-4" pointerEvents="none">
+            {busy ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <Feather name="chevron-right" size={20} color={theme.muted} />
+            )}
+          </View>
+        ) : null}
       </View>
       {last ? null : <Divider />}
     </>
   );
 }
 
-/** A supply without codes: how much this house holds, and a way to log what it used. */
+/** A supply without codes: how much this house holds. Tapping it logs what the house used. */
 function SupplyRow({ supply, houseId, last }: { supply: HouseSupply; houseId: string; last: boolean }) {
+  const theme = useTheme();
+  const held = formatStock(supply.balance, supply.item);
   return (
     <>
-      <View className="flex-row items-center gap-4 p-4">
+      <Pressable
+        onPress={() => router.push(`/use-supplies?house_id=${houseId}&item_id=${supply.item.id}` as Href)}
+        accessibilityRole="button"
+        accessibilityLabel={`Log ${supply.item.name} consumed, ${held} in this house`}
+        className="flex-row items-center gap-4 p-4 active:opacity-60"
+      >
         <RowIcon icon={categoryIcon(supply.item.category)} />
         <View className="flex-1">
           <Text className="font-body-medium text-body text-ink" numberOfLines={2}>
             {supply.item.name}
           </Text>
           <Text className="font-body text-caption text-muted" numberOfLines={1}>
-            {formatStock(supply.balance, supply.item)} in this house
+            {held} in this house
           </Text>
         </View>
-        <RowButton
-          label="Consumed"
-          spoken={`Log ${supply.item.name} consumed`}
-          icon="edit-3"
-          main
-          onPress={() => router.push(`/use-supplies?house_id=${houseId}&item_id=${supply.item.id}` as Href)}
-        />
-      </View>
+        <Feather name="chevron-right" size={20} color={theme.muted} />
+      </Pressable>
       {last ? null : <Divider />}
     </>
   );
@@ -479,8 +477,8 @@ export function HouseSuppliesCard({ houseId }: { houseId: string }) {
   );
 }
 
-/** houses/:id/allocated-stocks, in-use-stocks and equipment: every unit of that kind in the house. Managers can tick
- *  many (or all) and start or finish them in one go. */
+/** houses/:id/allocated-stocks, in-use-stocks and equipment: every unit of that kind in the house. Managers press
+ *  Select to tick many (or all) and start or finish them in one go. */
 export function HouseUnitsScreen({ section }: { section: UnitSection }) {
   const cfg = SECTIONS[section];
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -493,15 +491,33 @@ export function HouseUnitsScreen({ section }: { section: UnitSection }) {
   const [barHeight, setBarHeight] = useState(0);
 
   const selectable = action.manager && !offline && section !== 'equipment';
+  const [picking, setPicking] = useState(false);
+  const selecting = picking && selectable && units.length > 0;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // What is ticked and still on the list: a unit that was finished drops off by itself.
-  const selected = selectable ? units.filter((u) => ticked.has(u.id)) : [];
+  const selected = selecting ? units.filter((u) => ticked.has(u.id)) : [];
   const all = units.length > 0 && selected.length === units.length;
   const toggle = (unitId: string) => {
     const next = new Set(ticked);
     if (!next.delete(unitId)) next.add(unitId);
     setTicked(next);
   };
+
+  const pick = (ids: string[]) => {
+    setTicked(new Set(ids));
+    setPicking(true);
+  };
+  const stop = () => setPicking(false);
+
+  // The phone's back button leaves picking first, then the page.
+  useEffect(() => {
+    if (!selecting) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPicking(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [selecting]);
 
   const refresh = () => Promise.allSettled([houseQ.refetch(), q.refetch()]);
 
@@ -540,10 +556,11 @@ export function HouseUnitsScreen({ section }: { section: UnitSection }) {
       ) : (
         <>
           <SectionHead
-            title={cfg.title}
-            note={selected.length > 0 ? `${selected.length} of ${units.length} selected` : String(units.length)}
-            action={selectable ? (all ? 'Select none' : 'Select all') : undefined}
-            onAction={() => setTicked(all ? new Set() : new Set(units.map((u) => u.id)))}
+            title={selecting ? `${selected.length} selected` : cfg.title}
+            note={selecting ? undefined : String(units.length)}
+            action={selecting ? (all ? 'Select none' : 'Select all') : selectable ? 'Select' : undefined}
+            onAction={() => pick(selecting && !all ? units.map((u) => u.id) : [])}
+            onCancel={selecting ? stop : undefined}
           />
           <ListCard>
             {units.map((unit, i) => (
@@ -555,7 +572,8 @@ export function HouseUnitsScreen({ section }: { section: UnitSection }) {
                 offline={offline}
                 action={action}
                 selected={ticked.has(unit.id)}
-                onToggle={selectable ? () => toggle(unit.id) : undefined}
+                onToggle={selecting ? () => toggle(unit.id) : undefined}
+                onHold={selectable ? () => (selecting ? toggle(unit.id) : pick([unit.id])) : undefined}
                 last={i === units.length - 1}
               />
             ))}
@@ -580,11 +598,11 @@ export function HouseUnitsScreen({ section }: { section: UnitSection }) {
             <View className="flex-row gap-2">
               {section === 'sealed' ? (
                 <View className="flex-1">
-                  <Button label={`Start ${selected.length}`} variant="secondary" tall block onPress={() => action.runMany(selected, 'START')} />
+                  <Button label={`Start ${selected.length}`} variant="secondary" tall block onPress={() => action.runMany(selected, 'START', stop)} />
                 </View>
               ) : null}
               <View className="flex-1">
-                <Button label={`Consumed ${selected.length}`} block onPress={() => action.runMany(selected, 'CONSUMED')} />
+                <Button label={`Consumed ${selected.length}`} block onPress={() => action.runMany(selected, 'CONSUMED', stop)} />
               </View>
             </View>
           </Glass>
