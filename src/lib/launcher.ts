@@ -56,7 +56,6 @@ export function buildLauncher(isManager: boolean, houseId: string | null): Launc
       { label: 'Assign a task', description: 'Put work on a dashboard', path: '/assign', icon: 'check-square', tint: 'tintGreen' },
       { label: 'Give points', description: 'Rate someone, plus or minus', path: '/score', icon: 'award', tint: 'tintAmber' },
       { label: 'Move birds', description: 'Between houses', path: '/transfer', icon: 'shuffle', tint: 'tintBlue' },
-      { label: 'Feeding plan', description: 'Phases for a batch', path: '/feeding-program', icon: 'calendar', tint: 'tintGreen' },
       { label: 'Team', description: 'People, tasks and points', path: '/team', icon: 'users', tint: 'tintGreen' },
     ],
   });
