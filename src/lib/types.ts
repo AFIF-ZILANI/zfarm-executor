@@ -300,6 +300,8 @@ export type HouseConsumption = {
   quantity: string;
   unit: string;
   date: string;
+  /** Given to the owner's home animals, not a batch. Absent from older servers. */
+  for_home?: boolean;
   recorded_by?: { id: string; name: string } | null;
 };
 

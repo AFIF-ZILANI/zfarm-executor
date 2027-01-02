@@ -73,7 +73,7 @@ export default function HouseDetailScreen() {
   // Latest-record reads (limit=1, newest first server-side). Written longhand: wrapping useGetData in a
   // local helper would call a hook from a nested function.
   const mortality = useGetData<Paginated<Dated>>(`/mortality-logs?house_id=${id}&limit=1`, ['mortality-logs', 'latest', id]);
-  const consumption = useGetData<Paginated<Dated>>(`/consumptions?house_id=${id}&limit=1`, ['consumptions', 'latest', id]);
+  const consumption = useGetData<Paginated<Dated>>(`/consumptions?house_id=${id}&for_home=false&limit=1`, ['consumptions', 'latest', id]);
   const weight = useGetData<Paginated<Dated>>(`/weight-records?house_id=${id}&limit=1`, ['weight-records', 'latest', id]);
   const environment = useGetData<Paginated<Dated>>(
     `/environment-records?house_id=${id}&limit=1`,
