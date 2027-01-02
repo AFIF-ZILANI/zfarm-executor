@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { buildLauncher } from './launcher';
 
-const MANAGER_ONLY_PATHS = ['/assign', '/score', '/transfer', '/feeding-program', '/link', '/adjust', '/flag-stock', '/team'];
+const MANAGER_ONLY_PATHS = ['/assign', '/score', '/transfer', '/link', '/adjust', '/flag-stock', '/team'];
 
 const worker = buildLauncher(false, null);
 const manager = buildLauncher(true, null);
@@ -36,7 +36,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   manager[2].items.map((i) => i.label),
-  ['Assign a task', 'Give points', 'Move birds', 'Feeding plan', 'Team'],
+  ['Assign a task', 'Give points', 'Move birds', 'Team'],
 );
 
 // --- house context ---------------------------------------------------------------
