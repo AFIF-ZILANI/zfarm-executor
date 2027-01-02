@@ -66,7 +66,7 @@ export default function TransferScreen() {
   const targetNow = target.isLoading || target.failed ? null : (target.balance?.quantity ?? 0);
 
   const sameHouseError = 'Pick a different house from the one the birds are in.';
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     batch: batch ? undefined : 'Pick the batch.',
     from: fromBalance ? undefined : 'Pick where the birds are now.',
     to: !toHouse ? 'Pick where the birds go.' : sameHouse ? sameHouseError : undefined,
@@ -98,6 +98,14 @@ export default function TransferScreen() {
           reason,
         },
       }),
+      // Ready for the next one.
+      () => {
+        reset();
+        // Its count is from before this move, so it is picked again.
+        setFromBalance(null);
+        setToHouse(null);
+        setQuantity('');
+      },
     );
   };
 
@@ -125,7 +133,7 @@ export default function TransferScreen() {
     <FormScreen
       title="Move birds"
       attempt={attempt}
-      dirty={!!batch || !!quantity}
+      dirty={!!fromBalance || !!toHouse || !!quantity}
       submit={{
         label:
           quantityNum > 0 ? `Move ${birds(quantityNum)}` : reason === 'TRANSFER' ? 'Move birds' : 'Record correction',

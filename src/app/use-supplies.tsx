@@ -63,7 +63,7 @@ export default function UseSuppliesScreen() {
   const quantityNum = Number(quantity);
   const baseQty = quantityNum * (unit?.factor ?? 1);
   const tooMuch = isTooMuch(baseQty, onHand);
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     house: house ? undefined : 'Pick the house.',
     item: item ? undefined : 'Pick what was used.',
     quantity: !(baseQty > 0) ? 'Enter how much was used.' : tooMuch ? `This house only has ${stock(onHand ?? 0)}.` : undefined,
@@ -95,6 +95,16 @@ export default function UseSuppliesScreen() {
         },
         taskId: params.task_id,
       }),
+      // Ready for the next one. A task is one record, so its form closes instead.
+      params.task_id
+        ? undefined
+        : () => {
+            reset();
+            setPicked(null);
+            setUnitCode(null);
+            setQuantity('');
+            setNote('');
+          },
     );
   };
 

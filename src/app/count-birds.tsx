@@ -149,7 +149,6 @@ export default function CountBirdsScreen() {
       title="Count birds"
       leading="back"
       onLeave={leave}
-      solid={!!link}
       hint={link ? undefined : 'Start the counting program on the laptop, on the same Wi-Fi as this phone.'}
       submit={
         link

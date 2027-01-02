@@ -44,7 +44,7 @@ export function useQueuedSubmit() {
       return false;
     }
 
-    // Sent now; what is on screen refreshes once the form has shown its tick and closed (useSave).
+    // Sent now; what is on screen refreshes once the form has shown its tick (useSave).
     void Promise.all([flush(), settled()]).then(() => queryClient.invalidateQueries());
     return true;
   };

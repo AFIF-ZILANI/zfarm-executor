@@ -95,7 +95,7 @@ export default function AdjustScreen() {
   const rows = place
     ? [changeRow({ name: place.name, type: kind === 'house' ? 'HOUSE' : 'WAREHOUSE', now: onRecord, delta, format: amount })]
     : [];
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     item: item ? undefined : 'Pick the item.',
     place: place ? undefined : kind === 'house' ? 'Pick the house.' : 'Pick the warehouse.',
     // A zero delta has nothing to record: InventoryAdjustment can't express "I counted and it matched", and a
@@ -122,6 +122,14 @@ export default function AdjustScreen() {
           ...(note.trim() && { note: note.trim() }),
         },
       }),
+      // Ready for the next one.
+      () => {
+        reset();
+        setItem(null);
+        setCounted('');
+        setReason(null);
+        setNote('');
+      },
     );
   };
 

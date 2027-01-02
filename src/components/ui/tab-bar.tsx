@@ -10,7 +10,6 @@ import { Glass } from '@/components/ui/glass';
 import { tabBarBottom } from '@/components/ui/screen';
 import { AppText } from '@/components/ui/text';
 import { Radius, Size, Spacing } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
 /**
@@ -35,7 +34,7 @@ const SLOTS: { route: string; label: string; icon: Glyph; iconActive: Glyph }[] 
 const ACTIVE_ALIAS: Record<string, string> = { team: 'index', houses: 'index', stock: 'index' };
 
 const SPRING = { damping: 18, stiffness: 260, mass: 0.6 };
-/** Room between the glass edge and the sliding highlight. */
+/** Room between the bar's edge and the sliding highlight. */
 const INSET = 6;
 
 // ponytail: haptics fail silently (Low Power Mode, no hardware) — never block navigation on them.
@@ -91,7 +90,6 @@ type TabBarProps = BottomTabBarProps & {
 
 export function TabBar({ state, emitter, navigateToTab, logOpen, onLogPress, onNavigate }: TabBarProps) {
   const theme = useTheme();
-  const dark = useColorScheme() === 'dark';
   const insets = useSafeAreaInsets();
   const [width, setWidth] = useState(0);
   const centre = usePressScale(0.92);
@@ -132,7 +130,7 @@ export function TabBar({ state, emitter, navigateToTab, logOpen, onLogPress, onN
           <Animated.View
             style={[
               styles.indicator,
-              { width: cellWidth, backgroundColor: dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.78)' },
+              { width: cellWidth, backgroundColor: theme.primarySoft },
               indicator,
             ]}
           />

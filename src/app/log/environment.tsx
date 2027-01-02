@@ -82,7 +82,7 @@ export default function EnvironmentScreen() {
   const values = [temperature, humidity, ammonia, co2, pressure];
   const missing = (value: string, what: string) =>
     value.trim() !== '' && Number.isFinite(Number(value)) ? undefined : `Enter the ${what}.`;
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     house: houseProblem(house, flock),
     temperature: missing(temperature, 'temperature'),
     humidity: missing(humidity, 'humidity'),
@@ -108,6 +108,17 @@ export default function EnvironmentScreen() {
         },
         taskId: params.task_id,
       }),
+      // Ready for the next one. A task is one record, so its form closes instead.
+      params.task_id
+        ? undefined
+        : () => {
+            reset();
+            setTemperature('');
+            setHumidity('');
+            setAmmonia('');
+            setCo2('');
+            setPressure('');
+          },
     );
   };
 

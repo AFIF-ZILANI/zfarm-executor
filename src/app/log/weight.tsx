@@ -34,7 +34,7 @@ export default function WeightScreen() {
   const { balance } = useResolvedBatch(house?.id);
   const avgNum = Number(averageWeight);
   const sampleNum = Number(sampleSize);
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     house: house ? undefined : 'Pick the house.',
     average: avgNum > 0 ? undefined : 'Enter the average weight.',
     sample: sampleNum > 0 && Number.isInteger(sampleNum) ? undefined : 'Enter how many birds you weighed.',
@@ -59,6 +59,17 @@ export default function WeightScreen() {
         },
         taskId: params.task_id,
       }),
+      // Ready for the next one. A task is one record, so its form closes instead.
+      params.task_id
+        ? undefined
+        : () => {
+            reset();
+            // One sample per house per day: the next one is another house.
+            setHouse(null);
+            setAverageWeight('');
+            setSampleSize('');
+            setNote('');
+          },
     );
   };
 

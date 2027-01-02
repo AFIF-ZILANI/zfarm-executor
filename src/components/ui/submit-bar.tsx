@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BlurTargetView } from 'expo-blur';
 
 import { Button } from '@/components/ui/button';
-import { Glass, GlassTarget, type GlassTargetView } from '@/components/ui/glass';
+import { Glass } from '@/components/ui/glass';
 import { TabBarSpace, tabBarBottom } from '@/components/ui/screen';
 import { AppText } from '@/components/ui/text';
 import type { IconName } from '@/components/ui/icon';
@@ -32,46 +31,23 @@ export type SubmitBarProps = {
 };
 
 /**
- * A screen with the Save bar: glass, floating at the thumb like the nav bar, with the screen scrolling behind it.
- * The bar has to be a sibling of what it blurs, so this wraps the screen. Its height goes out as TabBarSpace,
- * which <Screen> and <Page> already leave free under their content. No `bar`, no room taken.
+ * A screen with the Save bar: floating at the thumb like the nav bar, with the screen scrolling behind it.
+ * Its height goes out as TabBarSpace, which <Screen> and <Page> already leave free under their content.
+ * No `bar`, no room taken.
  */
-export function WithSubmitBar({
-  bar,
-  solid,
-  children,
-}: {
-  bar?: SubmitBarProps;
-  /** No blur, for a screen with live video: Android draws video outside the view tree, where a blur can black it out. */
-  solid?: boolean;
-  children: ReactNode;
-}) {
+export function WithSubmitBar({ bar, children }: { bar?: SubmitBarProps; children: ReactNode }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const [target, setTarget] = useState<GlassTargetView | null>(null);
   const [height, setHeight] = useState(0);
   const bottom = tabBarBottom(insets.bottom);
 
-  const fill = [styles.flex, { backgroundColor: theme.ground }];
-  const body = (
-    <TabBarSpace.Provider value={bar ? bottom + height + Spacing.md : insets.bottom}>{children}</TabBarSpace.Provider>
-  );
-
   return (
-    <View style={styles.flex}>
-      {solid ? (
-        <View style={fill}>{body}</View>
-      ) : (
-        <BlurTargetView ref={setTarget} style={fill}>
-          {body}
-        </BlurTargetView>
-      )}
+    <View style={[styles.flex, { backgroundColor: theme.ground }]}>
+      <TabBarSpace.Provider value={bar ? bottom + height + Spacing.md : insets.bottom}>{children}</TabBarSpace.Provider>
       {bar ? (
-        <GlassTarget.Provider value={solid ? null : target}>
-          <View style={[styles.bar, { bottom }]} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-            <SubmitBar {...bar} />
-          </View>
-        </GlassTarget.Provider>
+        <View style={[styles.bar, { bottom }]} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+          <SubmitBar {...bar} />
+        </View>
       ) : null}
     </View>
   );

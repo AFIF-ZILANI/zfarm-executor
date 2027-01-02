@@ -59,7 +59,7 @@ export default function TreatmentScreen() {
   const dosageValid = isVaccination
     ? Number(dosage) > 0 && Number.isInteger(Number(dosage))
     : dosage.trim() !== '';
-  const { shown, attempt, check } = useProblems({
+  const { shown, attempt, check, reset } = useProblems({
     house: houseProblem(house, flock),
     name: name.trim() ? undefined : `Enter the ${isVaccination ? 'vaccine' : 'medicine'} name.`,
     dosage: dosageValid ? undefined : `Enter the ${isVaccination ? 'dose' : 'dosage'}.`,
@@ -82,6 +82,17 @@ export default function TreatmentScreen() {
         },
         taskId: params.task_id,
       }),
+      // Ready for the next one. A task is one record, so its form closes instead.
+      params.task_id
+        ? undefined
+        : () => {
+            reset();
+            setName('');
+            setDosage('');
+            setCause('');
+            setDoctor(null);
+            setRemarks('');
+          },
     );
   };
 

@@ -130,6 +130,7 @@ export default function FeedingProgramScreen() {
     <FormScreen
       title="Feeding program"
       attempt={attempt}
+      keepScroll
       dirty={!!feedType || !!item || !!startDay}
       submit={{
         label: 'Add phase',
