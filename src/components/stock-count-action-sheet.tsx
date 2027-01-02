@@ -41,10 +41,6 @@ type Props = {
   onDone: (results: Map<string, ActionResult>) => void;
 };
 
-/** "3 × Amino, 1 × Vita C". */
-const byName = (units: CountUnit[]) =>
-  [...new Set(units.map((u) => u.item.name))].map((name) => `${units.filter((u) => u.item.name === name).length} × ${name}`).join(', ');
-
 const DAY_CHOICES = [0, 1, 2, 3, 4, 5, 6];
 const dayLabel = (n: number) => (n === 0 ? 'Today' : n === 1 ? 'Yesterday' : `${n} days ago`);
 
@@ -159,7 +155,7 @@ export function StockCountActionSheet({ units, location, only, onClose, onDone }
             {only === 'CONSUMED' ? 'When was it used up?' : only === 'START' ? 'Start using' : 'What happened?'}
           </AppText>
           <AppText variant="caption" color="muted">
-            {only ? `${byName(units)}, in ${house?.name ?? 'this house'}` : n === 1 ? units[0]!.item.name : `${n} missing units`}
+            {only ? `${what}, in ${house?.name ?? 'this house'}` : n === 1 ? units[0]!.item.name : `${n} missing units`}
           </AppText>
         </View>
 
