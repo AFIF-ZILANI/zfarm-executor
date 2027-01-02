@@ -6,6 +6,7 @@ import {
   BULK_ACTION,
   BULK_CHUNK,
   alreadyDone,
+  batchChoices,
   canConsume,
   consumeBlockReason,
   daysAgo,
@@ -17,7 +18,7 @@ import {
   type CountUnit,
 } from './stock-count';
 import { setDayStartHour } from './farm';
-import type { StockUnit } from './types';
+import type { BatchHouseBalance, StockUnit } from './types';
 
 const unit = (id: string, category = 'MEDICINE'): CountUnit => ({
   id,
@@ -83,6 +84,18 @@ assert.match(consumeBlockReason(null)!, /No batch/);
 assert.match(consumeBlockReason({ id: '1', batch_code: 'B-1', status: 'CLOSED' })!, /B-1 is finalised/);
 assert.equal(consumeBlockReason({ id: '1', batch_code: 'B-1', status: 'SOLD' }), null);
 assert.equal(consumeBlockReason({ id: '1', batch_code: 'B-1', status: 'RUNNING' }), null);
+
+// who can pay: the day's batch first, then others that were here, each once; never a finalised one
+{
+  const row = (id: string, status: 'RUNNING' | 'SOLD' | 'CLOSED', quantity: number) =>
+    ({ id: `r${id}`, batch_id: id, house_id: 'h', quantity, updated_at: '', batch: { id, batch_code: `B-${id}`, status } }) as BatchHouseBalance;
+  const rows = [row('new', 'RUNNING', 900), row('left', 'RUNNING', 0), row('sold', 'SOLD', 0), row('old', 'CLOSED', 0)];
+  const labels = (day: Parameters<typeof batchChoices>[0], r = rows) => batchChoices(day, r).map((c) => c.label);
+  assert.deepEqual(labels({ id: 'left', batch_code: 'B-left', status: 'RUNNING' }), ['B-left (moved out)', 'B-new', 'B-sold (sold)']);
+  // Empty house, nobody there that day: the ones that left are still offered.
+  assert.deepEqual(labels(null, rows.slice(1)), ['B-left (moved out)', 'B-sold (sold)']);
+  assert.deepEqual(labels({ id: 'old', batch_code: 'B-old', status: 'CLOSED' }, rows.slice(3)), []);
+}
 
 // equipment can't be consumed
 assert.equal(canConsume([unit('a'), unit('e', 'EQUIPMENT')]), false);

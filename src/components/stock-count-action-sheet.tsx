@@ -10,10 +10,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { AppText } from '@/components/ui/text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { ApiError, apiFetch, useGetData } from '@/lib/api';
+import { ApiError, apiFetch, useGetData, type Paginated } from '@/lib/api';
 import {
   BULK_ACTION,
   BULK_CHUNK,
+  batchChoices,
   canConsume,
   consumeBlockReason,
   daysAgo,
@@ -26,7 +27,7 @@ import {
   type CountBatch,
   type CountUnit,
 } from '@/lib/stock-count';
-import type { House } from '@/lib/types';
+import type { BatchHouseBalance, House } from '@/lib/types';
 
 export type { ActionResult };
 
@@ -34,9 +35,15 @@ type Props = {
   units: CountUnit[];
   /** The counted place. A unit missing from a house can be returned; one missing from a warehouse can't. */
   location: { type: 'WAREHOUSE' | 'HOUSE'; house: House | null };
+  /** One thing to do, already chosen, with units that are in `location.house`: no list of actions, no house to pick. */
+  only?: 'CONSUMED' | 'START';
   onClose: () => void;
   onDone: (results: Map<string, ActionResult>) => void;
 };
+
+/** "3 × Amino, 1 × Vita C". */
+const byName = (units: CountUnit[]) =>
+  [...new Set(units.map((u) => u.item.name))].map((name) => `${units.filter((u) => u.item.name === name).length} × ${name}`).join(', ');
 
 const DAY_CHOICES = [0, 1, 2, 3, 4, 5, 6];
 const dayLabel = (n: number) => (n === 0 ? 'Today' : n === 1 ? 'Yesterday' : `${n} days ago`);
@@ -47,7 +54,7 @@ const dayLabel = (n: number) => (n === 0 ? 'Today' : n === 1 ? 'Yesterday' : `${
  * at a time) and the server answers per unit; each unit has a key kept across retries, so tapping again
  * after a dropped connection can't record a unit twice.
  */
-export function StockCountActionSheet({ units, location, onClose, onDone }: Props) {
+export function StockCountActionSheet({ units, location, only, onClose, onDone }: Props) {
   const theme = useTheme();
   const consumable = canConsume(units);
   const options: { value: CountAction; label: string }[] = [
@@ -57,13 +64,15 @@ export function StockCountActionSheet({ units, location, onClose, onDone }: Prop
     ...(location.type === 'HOUSE' ? [{ value: 'RETURN' as const, label: 'Return to warehouse' }] : []),
     { value: 'DISPOSE', label: 'Disposed' },
   ];
-  const [action, setAction] = useState<CountAction>(options[0]!.value);
+  const [action, setAction] = useState<CountAction>(only ?? options[0]!.value);
   const [house, setHouse] = useState<House | null>(location.house);
   const [ago, setAgo] = useState(0);
+  // The person's own pick of who pays. It belongs to the house it was made for.
+  const [picked, setPicked] = useState<{ houseId: string; batchId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const keys = useRef(new Map<string, string>());
   const keyFor = (id: string) => {
-    const k = `${id}:${action}:${house?.id ?? ''}:${ago}`;
+    const k = `${id}:${action}:${house?.id ?? ''}:${ago}:${payer?.id ?? ''}`;
     if (!keys.current.has(k)) keys.current.set(k, Crypto.randomUUID());
     return keys.current.get(k)!;
   };
@@ -75,15 +84,19 @@ export function StockCountActionSheet({ units, location, onClose, onDone }: Prop
     ['house-batch-on', house?.id ?? 'none', farmDateParam(date)],
     { enabled: action === 'CONSUMED' && !!house },
   );
-  const blocked =
-    action === 'CONSUMED'
-      ? house
-        ? batchQuery.data
-          ? consumeBlockReason(batchQuery.data.batch)
-          : 'loading'
-        : 'house'
-      : null;
-  const ready = !busy && (!needsHouse || !!house) && blocked === null;
+  const balances = useGetData<Paginated<BatchHouseBalance>>(
+    `/batch-house-balances?house_id=${house?.id ?? ''}&limit=20`,
+    ['batch-house-balances', house?.id ?? 'none'],
+    { enabled: action === 'CONSUMED' && !!house },
+  );
+  const onDay = batchQuery.data?.batch ?? null;
+  const choices = batchQuery.data ? batchChoices(onDay, balances.data?.results ?? []) : [];
+  // The batch there that day pays unless another is picked; nobody there, nobody is guessed.
+  const payer =
+    choices.find((c) => picked?.houseId === house?.id && c.id === picked?.batchId) ?? choices.find((c) => c.id === onDay?.id) ?? null;
+  const loadingBatch = batchQuery.isLoading || balances.isLoading;
+  const blocked = action === 'CONSUMED' && !payer;
+  const ready = !busy && (!needsHouse || !!house) && !blocked && !(action === 'CONSUMED' && loadingBatch);
 
   const n = units.length;
   const what = n === 1 ? units[0]!.item.name : `${n} units`;
@@ -95,7 +108,7 @@ export function StockCountActionSheet({ units, location, onClose, onDone }: Prop
     DISPOSE: `Dispose ${what}`,
   };
   const done: Record<CountAction, string> = {
-    CONSUMED: `Used up in ${house?.name ?? ''}`,
+    CONSUMED: `Used up in ${house?.name ?? ''}, paid by ${payer?.label ?? ''}`,
     START: `In use in ${house?.name ?? ''}`,
     MOVE: `Moved to ${house?.name ?? ''}`,
     RETURN: 'Returned to warehouse',
@@ -121,7 +134,7 @@ export function StockCountActionSheet({ units, location, onClose, onDone }: Prop
             action: BULK_ACTION[action],
             ...(needsHouse && { house_id: house!.id }),
             // The real instant, not a day: the server files it under the farm day it falls on.
-            ...(action === 'CONSUMED' && { date: date.toISOString() }),
+            ...(action === 'CONSUMED' && { date: date.toISOString(), batch_id: payer!.id }),
             units: chunk.map((u) => ({ id: u.id, idempotency_key: keyFor(u.id) })),
           }),
         });
@@ -142,20 +155,22 @@ export function StockCountActionSheet({ units, location, onClose, onDone }: Prop
     <SheetModal visible onClose={() => (busy ? undefined : onClose())}>
       <View style={styles.body}>
         <View>
-          <AppText variant="h2">What happened?</AppText>
+          <AppText variant="h2">
+            {only === 'CONSUMED' ? 'When was it used up?' : only === 'START' ? 'Start using' : 'What happened?'}
+          </AppText>
           <AppText variant="caption" color="muted">
-            {n === 1 ? units[0]!.item.name : `${n} missing units`}
+            {only ? `${byName(units)}, in ${house?.name ?? 'this house'}` : n === 1 ? units[0]!.item.name : `${n} missing units`}
           </AppText>
         </View>
 
-        <PillSelect options={options} value={action} onChange={setAction} />
+        {only ? null : <PillSelect options={options} value={action} onChange={setAction} />}
         {!consumable && units.some((u) => u.item.category === 'EQUIPMENT') ? (
           <AppText variant="caption" color="muted">
             Equipment isn&apos;t used up. Dispose it when it&apos;s done.
           </AppText>
         ) : null}
 
-        {needsHouse ? (
+        {needsHouse && !only ? (
           <HousePicker value={house} onChange={setHouse} label={action === 'CONSUMED' ? 'Used in' : 'House'} />
         ) : null}
 
@@ -172,25 +187,44 @@ export function StockCountActionSheet({ units, location, onClose, onDone }: Prop
               value={String(ago)}
               onChange={(v) => setAgo(Number(v))}
             />
+            {house && !loadingBatch && choices.length > 0 ? (
+              <>
+                <AppText variant="eyebrow" color="muted">
+                  Which batch used it
+                </AppText>
+                <PillSelect
+                  options={choices.map((c) => ({ value: c.id, label: c.label }))}
+                  value={payer?.id ?? null}
+                  onChange={(batchId) => setPicked({ houseId: house.id, batchId })}
+                />
+              </>
+            ) : null}
             <View style={[styles.batch, { backgroundColor: theme.surfaceAlt }]}>
               {!house ? (
                 <AppText variant="caption" color="muted">
                   Pick the house it was used in to see which batch pays for it.
                 </AppText>
-              ) : batchQuery.isLoading ? (
+              ) : loadingBatch ? (
                 <Skeleton width="60%" height={18} />
-              ) : blocked && blocked !== 'loading' ? (
+              ) : batchQuery.isError && !batchQuery.data ? (
                 <AppText variant="caption" color="critical">
-                  {blocked}
+                  Couldn&apos;t load which batch was here. Check your connection and try again.
                 </AppText>
-              ) : batchQuery.data?.batch ? (
-                <AppText variant="label">
-                  Cost goes to {batchQuery.data.batch.batch_code}
-                  {batchQuery.data.batch.status === 'SOLD' ? ' (sold, still open)' : ''}
+              ) : payer ? (
+                <AppText variant="label">Cost goes to {payer.label}</AppText>
+              ) : (
+                <AppText variant="caption" color={choices.length ? 'muted' : 'critical'}>
+                  {choices.length ? 'No open batch was here that day. Pick the one that used it.' : consumeBlockReason(onDay)}
                 </AppText>
-              ) : null}
+              )}
             </View>
           </View>
+        ) : null}
+
+        {only === 'START' ? (
+          <AppText variant="caption" color="muted">
+            Marked as opened. Nothing is recorded as used yet.
+          </AppText>
         ) : null}
 
         {action === 'DISPOSE' ? (
